@@ -61,7 +61,8 @@ enum TopShelfLink: Equatable, Sendable {
 }
 
 struct TopShelfWatchingStore {
-    static let appGroup = "group.com.alist.tv"
+    /// Set per developer in Config/Signing.xcconfig and exposed through Info.plist.
+    static let appGroup = Bundle.main.object(forInfoDictionaryKey: "MarqueeAppGroup") as? String
     static let defaultsKey = "com.alist.tv.top-shelf-watching-v1"
     private let defaults: UserDefaults
     private let encoder = PropertyListEncoder()
@@ -73,7 +74,7 @@ struct TopShelfWatchingStore {
 
     /// The store in the App Group shared with the Top Shelf extension.
     static func shared() -> TopShelfWatchingStore? {
-        UserDefaults(suiteName: appGroup).map(TopShelfWatchingStore.init)
+        appGroup.flatMap { UserDefaults(suiteName: $0) }.map(TopShelfWatchingStore.init)
     }
 
     func snapshot() -> TopShelfWatchingSnapshot? {

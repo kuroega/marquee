@@ -23,10 +23,11 @@ Marquee turns the files on your AList server into a library you can browse from 
 git clone --recurse-submodules https://github.com/kuroega/marquee.git
 cd marquee
 cp Config/TMDB.local.plist.example AListTV/Resources/TMDB.local.plist   # add your TMDB key
+cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig   # add your team and bundle ID prefix
 open AListTV.xcodeproj
 ```
 
-Pick your team under *Signing & Capabilities*, then run the `AListTV` scheme on an Apple TV or the tvOS Simulator.
+Signing comes from `Config/Signing.xcconfig`, which picks up your git-ignored `Config/Signing.local.xcconfig`. Set `DEVELOPMENT_TEAM` to your team ID and `MARQUEE_BUNDLE_ID_PREFIX` to a bundle ID your team can register; the Top Shelf extension and App Group are derived from it. The Simulator builds without it. Then run the `AListTV` scheme on an Apple TV or the tvOS Simulator.
 
 ## Repository layout
 

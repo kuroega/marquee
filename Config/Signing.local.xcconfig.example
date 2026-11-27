@@ -1,0 +1,5 @@
+// Copy to Signing.local.xcconfig (git-ignored) and fill in your own values.
+// See Signing.xcconfig for what each setting does.
+
+DEVELOPMENT_TEAM = ABCDE12345
+MARQUEE_BUNDLE_ID_PREFIX = com.yourname.marquee

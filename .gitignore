@@ -13,3 +13,6 @@ xcuserdata/
 
 # Local device install scripts
 /scripts/install-*.fish
+
+# Local code signing team and bundle IDs (see Config/Signing.local.xcconfig.example)
+/Config/Signing.local.xcconfig

@@ -6,7 +6,7 @@
 
 - Go 版本必须不低于 [`go.mod`](alist/go.mod) 中声明的版本（当前为 Go 1.25）。
 - Xcode 必须安装 tvOS 17.0 或更高版本的平台支持；项目的最低部署目标为 tvOS 17.0。
-- 在 Mac 的 Xcode `Settings → Accounts` 登录可用于开发签名的 Apple ID，并在项目 `AListTV` target 的 `Signing & Capabilities` 中选择对应的 `Team`。Apple TV 不需要登录同一 Apple ID。
+- 在 Mac 的 Xcode `Settings → Accounts` 登录可用于开发签名的 Apple ID，然后 `cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig`，在其中填写 `DEVELOPMENT_TEAM`（Team ID）和 `MARQUEE_BUNDLE_ID_PREFIX`（该 Team 可注册的 Bundle ID 前缀）。该文件已被 git 忽略；不要在 `Signing & Capabilities` 中直接改 Team 或 Bundle Identifier。Apple TV 不需要登录同一 Apple ID。
 - Debug App 允许连接 `localhost`、`.local`、回环、链路本地和 RFC 1918 私网地址上的 HTTP，供隔离局域网实机验证；Release App 仍只接受 HTTPS。不要把 Debug HTTP 放到公网。
 - 只有验证 HTTPS 路径时才需要 [mkcert](https://github.com/FiloSottile/mkcert)。Simulator 可安装本地 CA；未受监管的真实 Apple TV 即使手动安装 profile，也可能不会授予根 CA 完全 TLS 信任。
 - 下文的 `$RUN_ROOT` 是专用于此验证的目录。不要提交其中的数据库、证书私钥、日志或媒体文件。
@@ -142,7 +142,7 @@ Apple TV 4K 仅通过局域网与 Xcode 配对；Apple TV HD（第 4 代）也�
 ### 3.2 Xcode 构建、安装与连接
 
 1. 打开 `AListTV.xcodeproj`。
-2. 确认 `AListTV` target 的 `Signing & Capabilities` 使用第 1 节所述 `Team`。若 Bundle Identifier 已被该 Team 以外的团队占用，改为该 Team 下唯一的 identifier。
+2. 确认 `Config/Signing.local.xcconfig` 已按第 1 节填写。若 Bundle ID 或 App Group 已被其他团队占用（例如 `An Application Group with Identifier … is not available`），改用另一个 `MARQUEE_BUNDLE_ID_PREFIX`。
 3. 顶部选择 `AListTV` scheme 和已配对的 Apple TV，点击 Run（`⌘R`）。Xcode 会构建、签名、安装并启动 Debug App。
 4. 在连接页输入：
    - Debug Simulator：`http://localhost:5244`
@@ -184,11 +184,11 @@ xcodebuild \
 | App 提示只允许安全连接 | Release 只接受完整 `https://` URL。Debug 额外接受本地主机与私网地址的 `http://` URL，但仍拒绝公网 HTTP、userinfo、query 和 fragment。 |
 | Xcode 的 `Discovered` 中没有 Apple TV | 在 `系统设置 → 隐私与安全性 → 本地网络` 允许 Xcode；让电视停留在“远程 App 与设备”；确认同一可互通网络、未启用客户端隔离且 IPv6 已启用。Apple TV HD（第 4 代）还可改用 USB-C 有线连接。 |
 | Apple TV 无法作为 Run Destination 选择 | 在 `Window → Devices and Simulators → Devices` 完成配对，等待设备状态准备完成；确认 Xcode 安装了匹配的 tvOS 平台支持。 |
-| `Signing for "AListTV" requires a development team` | 在 Xcode `Settings → Accounts` 添加 Apple ID；回到 `AListTV` target 的 `Signing & Capabilities`，保持 `Automatically manage signing`，在 `Team` 选择该 Apple ID 对应的 `Personal Team` 或开发团队。若 `com.alist.tv` 已被占用，将 Bundle Identifier 改为该 Team 下唯一的值后重试。 |
+| `Signing for "AListTV" requires a development team` | 在 Xcode `Settings → Accounts` 添加 Apple ID；在 `Config/Signing.local.xcconfig` 中设置 `DEVELOPMENT_TEAM`（见第 1 节）。若 Bundle ID 已被占用，改用该 Team 下唯一的 `MARQUEE_BUNDLE_ID_PREFIX` 后重试。 |
 | `buildPluginList` 无法加载 `RawCamera.bundle`，路径含 `Debug-appletvsimulator` 或 `.simruntime` | 当前运行目标是 Simulator，不是实机；选择 `Product → Destination`，在 `Devices` 分组重新选择已配对的 Apple TV（避免同名 Simulator），然后选择 `Product → Clean Build Folder` 并再次 Run。实机构建产物路径应为 `Debug-appletvos`。若 Apple TV 不在 `Devices` 分组，回到 `Window → Devices and Simulators → Devices` 确认其已配对且状态完成，并确认 Xcode 安装了匹配的 tvOS 平台支持。 |
 | 未受监管 Apple TV 安装 mkcert profile 后仍提示证书无效 | 手动安装不保证根 CA 获得完全 TLS 信任；不要重复安装同一 profile。Debug 实机改用 `http://<Mac 私网 IP>:5244`，或使用受监管/MDM/设备已信任 CA 的 HTTPS。 |
 | 能在 Mac 浏览器访问、设备不能访问 | 不要在设备上使用 `localhost`；使用 Mac 私网 IP 或局域网 DNS/Bonjour 主机名，检查防火墙和同一网络。 |
-| Simulator 登录显示 `Keychain operation failed (-34018)` | 这是 App 保存登录 token 时的 Keychain 权限错误，不等于 AList 登录失败。`securityd` 日志若出现 `Client has neither application-identifier nor keychain-access-groups entitlements`，检查**已安装的 App** 的签名权限：`codesign -d --entitlements - "$(xcrun simctl get_app_container booted com.alist.tv app)"`。不要用 `CODE_SIGNING_ALLOWED=NO` 构建需要 Keychain 的 App。本机曾出现即使重新启用 Xcode 签名，最终 App 的签名权限仍为空（Keychain group 仅在 `AListTV.app-Simulated.xcent` 中）；手工重签该文件则导致 Simulator 拒绝启动。该问题尚未验证修复，不能只凭 `BUILD SUCCEEDED` 判定已解决；需核对已安装 App 权限及实际登录结果。不要为排查而抹除 Simulator，否则会丢失本地数据。 |
+| Simulator 登录显示 `Keychain operation failed (-34018)` | 这是 App 保存登录 token 时的 Keychain 权限错误，不等于 AList 登录失败。`securityd` 日志若出现 `Client has neither application-identifier nor keychain-access-groups entitlements`，检查**已安装的 App** 的签名权限：`codesign -d --entitlements - "$(xcrun simctl get_app_container booted <你的 MARQUEE_BUNDLE_ID_PREFIX> app)"`。不要用 `CODE_SIGNING_ALLOWED=NO` 构建需要 Keychain 的 App。本机曾出现即使重新启用 Xcode 签名，最终 App 的签名权限仍为空（Keychain group 仅在 `AListTV.app-Simulated.xcent` 中）；手工重签该文件则导致 Simulator 拒绝启动。该问题尚未验证修复，不能只凭 `BUILD SUCCEEDED` 判定已解决；需核对已安装 App 权限及实际登录结果。不要为排查而抹除 Simulator，否则会丢失本地数据。 |
 | 登录后立即回到连接页 | 查看服务日志中的 `/api/auth/login` 与 `/api/me` 响应；确认用户状态、密码和权限。 |
 | 文件可见但无法播放 | 确认 `site_url` 与 App 输入的设备可访问地址相同；检查 `/api/fs/get` 返回的播放 URL，并确认媒体 Range 请求返回 `206`。 |
 | 改完 `config.json` 无效 | AList 仅在进程启动时读取配置；停止后重新启动服务。 |

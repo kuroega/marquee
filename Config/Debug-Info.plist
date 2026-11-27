@@ -6,13 +6,15 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.alist.tv</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>alisttv</string>
 			</array>
 		</dict>
 	</array>
+	<key>MarqueeAppGroup</key>
+	<string>$(MARQUEE_APP_GROUP)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
