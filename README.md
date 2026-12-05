@@ -47,6 +47,8 @@ VLCKit, mpv and AVPlayer all build for the Mac because VLCKit and MPVKit ship ma
 xcodebuild -project AListTV.xcodeproj -scheme MarqueeMac -destination 'platform=macOS' build
 ```
 
+The Mac app icon is generated from the tvOS icon layers. After changing the tvOS icon, run `swift scripts/make-mac-icon.swift` from the repo root.
+
 Not on the Mac yet: Top Shelf and Dolby Vision display switching.
 
 ## Repository layout
