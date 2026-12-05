@@ -66,6 +66,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				AListTV.entitlements,
+				App/AListTVApp.swift,
 				Assets.xcassets,
 			);
 			target = 100000000000000000000014 /* MarqueeMac */;
@@ -99,6 +100,11 @@
 		100000000000000000000035 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		100000000000000000000036 /* MarqueeMac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MarqueeMac;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -154,6 +160,7 @@
 				100000000000000000000033 /* AListTVUITests */,
 				100000000000000000000034 /* AListTVTopShelf */,
 				100000000000000000000035 /* Shared */,
+				100000000000000000000036 /* MarqueeMac */,
 				100000000000000000000025 /* Signing.xcconfig */,
 				100000000000000000000003 /* Products */,
 			);
@@ -189,6 +196,7 @@
 			fileSystemSynchronizedGroups = (
 				100000000000000000000031 /* AListTV */,
 				100000000000000000000035 /* Shared */,
+				100000000000000000000036 /* MarqueeMac */,
 			);
 			name = MarqueeMac;
 			packageProductDependencies = (
@@ -449,6 +457,7 @@
 		10000000000000000000008A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -464,7 +473,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MARQUEE_BUNDLE_ID_PREFIX).mac";
 				PRODUCT_NAME = Marquee;
@@ -478,6 +487,7 @@
 		10000000000000000000008B /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -493,7 +503,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(MARQUEE_BUNDLE_ID_PREFIX).mac";
 				PRODUCT_NAME = Marquee;

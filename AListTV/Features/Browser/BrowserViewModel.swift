@@ -122,6 +122,18 @@ final class BrowserViewModel: ObservableObject {
         beginLoading(path: parent, restoredFocus: filePath)
     }
 
+    /// Opens `rawPath` directly, such as a library folder picked from the
+    /// Mac sidebar or a breadcrumb.
+    func navigate(to rawPath: String) {
+        let target = AListPath.normalize(rawPath)
+        guard target != path || state == .idle else { return }
+        if let focused = focusedVirtualPath { focusHistory[path] = focused }
+        path = target
+        let restored = focusHistory[target]
+        pendingRestoredFocus = restored
+        beginLoading(path: target, restoredFocus: restored)
+    }
+
     func moveToParent() {
         guard path != "/" else { return }
         let parent = AListPath.parent(of: path)

@@ -64,39 +64,14 @@ extension View {
     /// The Mac maps Space to play/pause in the player's key capture instead.
     func onPlayPauseCommand(perform action: (() -> Void)?) -> some View { self }
 
-    /// The Mac shows the player in a large sheet: `dismiss()` in the player
-    /// then closes the sheet rather than the window.
+    /// The tvOS views still compile on the Mac (the Mac app has its own view
+    /// layer); there a full-screen cover is just a sheet.
     func fullScreenCover<Content: View>(
         isPresented: Binding<Bool>,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        sheet(isPresented: isPresented, onDismiss: onDismiss) {
-            let size = NSApp.keyWindow?.contentLayoutRect.size ?? CGSize(width: 1280, height: 720)
-            TVCanvas { content() }
-                .frame(width: size.width, height: size.height)
-        }
-    }
-}
-
-/// Lays the tvOS interface out on its native 1920×1080 canvas and scales it to
-/// fit the window, so the TV layout keeps its proportions on a Mac.
-struct TVCanvas<Content: View>: View {
-    static var size: CGSize { CGSize(width: 1920, height: 1080) }
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        GeometryReader { proxy in
-            let scale = min(proxy.size.width / Self.size.width, proxy.size.height / Self.size.height)
-            content
-                // tvOS's body size; the Mac default (13 pt) is tiny on this canvas.
-                .font(.system(size: 29))
-                .controlSize(.large)
-                .frame(width: Self.size.width, height: Self.size.height)
-                .scaleEffect(scale)
-                .frame(width: proxy.size.width, height: proxy.size.height)
-        }
-        .background(Color.black)
+        sheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
     }
 }
 
