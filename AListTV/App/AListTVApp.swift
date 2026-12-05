@@ -6,7 +6,15 @@ struct AListTVApp: App {
 
     var body: some Scene {
         WindowGroup {
+#if DEBUG
+            if let control = PlayerBenchmark.controlURL(from: ProcessInfo.processInfo.arguments) {
+                PlayerBenchmarkView(control: control)
+            } else {
+                AppRootView(container: container)
+            }
+#else
             AppRootView(container: container)
+#endif
         }
     }
 }
@@ -29,7 +37,12 @@ private struct AppRootView: View {
         .tint(Theme.accent)
         .preferredColorScheme(.dark)
         .defaultAppStorage(container.appStorage)
-        .task { await container.restoreSession() }
+        .task {
+            await container.restoreSession()
+#if DEBUG
+            await container.runDebugLaunchActions()
+#endif
+        }
         .onOpenURL { container.open($0) }
     }
 
