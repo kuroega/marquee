@@ -74,7 +74,7 @@ This document is the normative behavior source for the tvOS 17 milestone. The te
 
 ### TVOS-PLAY-009 — Per-video playback engine
 
-**Given** playback of a video, **when** the user opens the player's engine menu, **then** it MUST offer Automatic and each engine this device has: VLC (VLCKit), mpv (MPVKit) and Apple AVPlayer. Automatic MUST play a Dolby Vision stream offered by the server on AVPlayer when the device can decode it, and every other file on VLC. Choosing an engine MUST reopen the current file on it from the current position and keep the external subtitle selection; the choice MUST persist for that file (keyed like resume progress) across launches, and choosing Automatic MUST forget it. Other files MUST be unaffected. When playback fails, the failure card MUST offer the other engines, and its actions MUST take focus from the transport controls.
+**Given** playback of a video, **when** the user opens the player's engine menu, **then** it MUST offer Automatic and each engine this device has: VLC (VLCKit), mpv (MPVKit) and Apple AVPlayer. Automatic MUST play a Dolby Vision stream offered by the server on AVPlayer when the device can decode it, and every other file on mpv (on VLC when the device has no mpv). Choosing an engine MUST reopen the current file on it from the current position and keep the external subtitle selection; the choice MUST persist for that file (keyed like resume progress) across launches, and choosing Automatic MUST forget it. Other files MUST be unaffected. When playback fails, the failure card MUST offer the other engines, and its actions MUST take focus from the transport controls.
 
 ## Transport security
 

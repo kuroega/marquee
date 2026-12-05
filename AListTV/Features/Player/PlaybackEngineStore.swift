@@ -1,7 +1,8 @@
 import Foundation
 
 /// The player the viewer picked for one video. A file without a choice plays
-/// on the automatic one: AVPlayer for a Dolby Vision stream, VLC otherwise.
+/// on the automatic one: AVPlayer for a Dolby Vision stream, otherwise mpv
+/// (`PlaybackEngine.standard`), or VLC where mpv isn't available.
 struct PlaybackEngineStore {
     private struct Record: Codable {
         let identity: PlaybackProgressIdentity

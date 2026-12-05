@@ -25,15 +25,15 @@ final class PlayerEngineUITests: XCTestCase {
         var app = launch()
         let engine = app.buttons["player.engine"]
         XCTAssertTrue(engine.waitForExistence(timeout: 20))
-        XCTAssertEqual(engine.value as? String, "VLC", "a plain file plays on VLC by default")
+        XCTAssertEqual(engine.value as? String, "mpv", "a plain file plays on mpv by default")
 
-        choose("mpv (MPVKit)", in: app)
-        XCTAssertTrue(waitForValue("mpv", of: app.buttons["player.engine"], app: app))
-        pauseForScreenshot("mpv")
+        choose("VLC (VLCKit)", in: app)
+        XCTAssertTrue(waitForValue("VLC", of: app.buttons["player.engine"], app: app))
+        pauseForScreenshot("vlc")
 
         app.terminate()
         app = launch()
-        XCTAssertTrue(waitForValue("mpv", of: app.buttons["player.engine"], app: app), "the choice is kept for this video")
+        XCTAssertTrue(waitForValue("VLC", of: app.buttons["player.engine"], app: app), "the choice is kept for this video")
 
         // AVPlayer cannot open Matroska: the failure offers the other engines.
         choose("Apple AVPlayer", in: app)
@@ -45,7 +45,7 @@ final class PlayerEngineUITests: XCTestCase {
         XCTAssertTrue(waitForValue("mpv", of: app.buttons["player.engine"], app: app))
 
         choose("Automatic", in: app)
-        XCTAssertTrue(waitForValue("VLC", of: app.buttons["player.engine"], app: app))
+        XCTAssertTrue(waitForValue("mpv", of: app.buttons["player.engine"], app: app))
     }
 
     private func launch() -> XCUIApplication {

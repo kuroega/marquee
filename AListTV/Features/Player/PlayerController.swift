@@ -63,16 +63,10 @@ enum PlaybackEngine: String, Codable, CaseIterable, Equatable, Sendable, Identif
 
     var id: String { rawValue }
 
-    /// The engine for videos that don't need AVPlayer. The Mac uses mpv: it
-    /// decodes with VideoToolbox there, and VLC's macOS build sends every
+    /// The engine for videos that don't need AVPlayer, on tvOS and the Mac
+    /// alike. On the Mac it also avoids VLC's macOS build, which sends every
     /// request through the system HTTP proxy, ignoring its bypass list.
-    static var standard: PlaybackEngine {
-#if os(macOS)
-        .mpv
-#else
-        .vlc
-#endif
-    }
+    static let standard: PlaybackEngine = .mpv
 
     var title: String {
         switch self {

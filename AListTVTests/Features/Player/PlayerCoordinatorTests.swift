@@ -31,6 +31,7 @@ final class PlayerCoordinatorTests: XCTestCase {
 
         await coordinator.play(object: object("/plain.mp4"))
         XCTAssertTrue(coordinator.controller === vlc)
+        XCTAssertEqual(coordinator.automaticEngine, .vlc, "without mpv, automatic falls back to VLC")
         XCTAssertEqual(native.stopCount, 1, "the native player must release its stream")
         XCTAssertEqual(vlc.replacedURLs.map(\.absoluteString), ["https://media.example/plain.mp4"])
     }
@@ -57,30 +58,31 @@ final class PlayerCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.availableEngines, [.vlc, .mpv])
 
         await coordinator.play(object: object("/a.mkv"))
-        XCTAssertEqual(coordinator.activeEngine, .vlc)
-        vlc.currentTime = 321
-        coordinator.selectEngine(.mpv)
+        XCTAssertEqual(coordinator.automaticEngine, .mpv)
+        XCTAssertEqual(coordinator.activeEngine, .mpv, "automatic plays a plain file on mpv")
+        mpv.currentTime = 321
+        coordinator.selectEngine(.vlc)
         try await Task.sleep(for: .milliseconds(100))
 
-        XCTAssertTrue(coordinator.controller === mpv)
-        XCTAssertEqual(coordinator.activeEngine, .mpv)
-        XCTAssertEqual(coordinator.engineOverride, .mpv)
-        XCTAssertEqual(vlc.stopCount, 1)
-        XCTAssertEqual(mpv.replacedURLs.map(\.absoluteString), ["https://media.example/a.mkv"])
-        XCTAssertEqual(mpv.seekValues, [321])
+        XCTAssertTrue(coordinator.controller === vlc)
+        XCTAssertEqual(coordinator.activeEngine, .vlc)
+        XCTAssertEqual(coordinator.engineOverride, .vlc)
+        XCTAssertEqual(mpv.stopCount, 1)
+        XCTAssertEqual(vlc.replacedURLs.map(\.absoluteString), ["https://media.example/a.mkv"])
+        XCTAssertEqual(vlc.seekValues, [321])
         XCTAssertEqual(coordinator.state, .playing)
 
         await coordinator.play(object: object("/b.mkv"))
-        XCTAssertTrue(coordinator.controller === vlc, "the choice belongs to /a.mkv only")
+        XCTAssertTrue(coordinator.controller === mpv, "the choice belongs to /a.mkv only")
         XCTAssertNil(coordinator.engineOverride)
 
         await coordinator.play(object: object("/a.mkv"))
-        XCTAssertTrue(coordinator.controller === mpv, "the choice is remembered")
-        XCTAssertEqual(engineStore.engine(for: PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/a.mkv")), .mpv)
+        XCTAssertTrue(coordinator.controller === vlc, "the choice is remembered")
+        XCTAssertEqual(engineStore.engine(for: PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/a.mkv")), .vlc)
 
         coordinator.selectEngine(nil)
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertTrue(coordinator.controller === vlc, "automatic plays a plain file on VLC")
+        XCTAssertTrue(coordinator.controller === mpv, "automatic plays a plain file on mpv")
         XCTAssertNil(engineStore.engine(for: PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/a.mkv")))
     }
 
@@ -100,7 +102,7 @@ final class PlayerCoordinatorTests: XCTestCase {
         XCTAssertEqual(mpv.replacedURLs.map(\.absoluteString), ["https://alist.example/playback/s/index.m3u8"])
 
         await coordinator.play(object: object("/plain.mp4"))
-        XCTAssertEqual(coordinator.automaticEngine, .vlc)
+        XCTAssertEqual(coordinator.automaticEngine, .mpv)
         coordinator.selectEngine(.native)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(coordinator.controller === native)
@@ -121,12 +123,13 @@ final class PlayerCoordinatorTests: XCTestCase {
 
         await coordinator.play(object: object("/video.mp4"))
         XCTAssertNotNil(coordinator.resumePrompt)
-        coordinator.selectEngine(.mpv)
+        XCTAssertEqual(coordinator.activeEngine, .mpv)
+        coordinator.selectEngine(.vlc)
         try await Task.sleep(for: .milliseconds(100))
 
         XCTAssertNil(coordinator.resumePrompt)
-        XCTAssertEqual(mpv.seekValues, [60])
-        XCTAssertEqual(mpv.playCount, 1)
+        XCTAssertEqual(vlc.seekValues, [60])
+        XCTAssertEqual(vlc.playCount, 1)
     }
 
     func testEventsFromLazilyCreatedMPVPlayerAreHandled() async throws {

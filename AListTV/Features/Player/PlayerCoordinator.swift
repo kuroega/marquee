@@ -62,8 +62,8 @@ final class PlayerCoordinator: ObservableObject {
     /// The engine playing the current file.
     @Published private(set) var activeEngine: PlaybackEngine = .vlc
     /// The engine the current file plays on without a choice of its own:
-    /// AVPlayer for a Dolby Vision stream it can play, otherwise the
-    /// platform's standard engine (VLC on tvOS, mpv on the Mac).
+    /// AVPlayer for a Dolby Vision stream it can play, otherwise mpv
+    /// (`PlaybackEngine.standard`), or VLC where mpv isn't available.
     @Published private(set) var automaticEngine: PlaybackEngine = .standard
     /// The viewer's engine for the current file; nil means automatic.
     @Published private(set) var engineOverride: PlaybackEngine?
@@ -706,10 +706,15 @@ final class PlayerCoordinator: ObservableObject {
     /// Picks the player for a file: the viewer's choice for it, else the
     /// automatic one. The Dolby Vision stream goes to the native player when
     /// the server offers one (the compatible stream would render with wrong
-    /// colors) and this device can decode it; VLC plays everything else.
+    /// colors) and this device can decode it; mpv plays everything else, or
+    /// VLC when mpv isn't available.
     private func loadMedia(_ detail: FileDetail, preservingSelections: Bool) throws {
         let dolbyVisionStream = nativePlaysDolbyVision && nativeController != nil ? detail.dolbyVision : nil
-        automaticEngine = dolbyVisionStream == nil ? .standard : .native
+        if dolbyVisionStream != nil {
+            automaticEngine = .native
+        } else {
+            automaticEngine = availableEngines.contains(.standard) ? .standard : .vlc
+        }
         let engine = engineOverride.flatMap { availableEngines.contains($0) ? $0 : nil } ?? automaticEngine
         let next: any PlayerControlling
         let url: URL
