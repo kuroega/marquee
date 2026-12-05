@@ -33,11 +33,13 @@ Signing comes from `Config/Signing.xcconfig`, which picks up your git-ignored `C
 
 The `MarqueeMac` scheme builds a native macOS 15+ app. It reuses the tvOS app's view models, AList client, gallery database and player engines, and has its own Mac interface in `MarqueeMac/`:
 
-- **Library window.** A sidebar with Home, Movies, TV Shows, Unwatched, Recents, Browse and your library folders. Posters lift on hover, and right-clicking a poster offers Play, Mark as Watched, Show in Browse and more. Grids are searchable and their poster size is adjustable.
+- **Library window.** A sidebar with Home, Movies, TV Shows, Unwatched, Recents, Browse and your library folders. Posters lift on hover, and right-clicking a poster offers Play, Mark as Watched, Show in Browse, Fix Match… and more. Grids are searchable and their poster size is adjustable.
+- **Fixing matches.** Fix Match… searches TMDB for the right title, previews the file renames it calls for and applies the match, with or without renaming. When Refresh Metadata finds no exact match, the app offers the closest matches.
+- **Excluding.** Right-click a poster, an episode or a file or folder in Browse to exclude it from the library: it leaves the shelves and isn't looked up on TMDB. Settings → Library lists exclusions and lets you include them again.
 - **Browse.** A sortable Finder-style table with a path bar. Double-click to open, and right-click a folder to add it to the library.
 - **Player window.** A separate, resizable window with native full screen. The controls appear when you move the pointer and hide while playing. There's a scrubber with a hover time preview, and menus for audio, subtitles (including delay), the playback engine and other videos in the folder.
 - **Keyboard.** In the player, Space or K plays and pauses, ← → or J L skip 10 s (30 s with Shift) and F toggles full screen. In the menu bar, ⌘1–⌘6 switch sections, ⌘[ goes back, ⌘R refreshes and the Playback menu has the rest.
-- **Settings (⌘,).** Account, library folders and metadata, auto-play and subtitle appearance.
+- **Settings (⌘,).** Account, library folders, exclusions and metadata, auto-play and subtitle appearance.
 
 VLCKit, mpv and AVPlayer all build for the Mac because VLCKit and MPVKit ship macOS slices. mpv is the Mac's default engine: it decodes with VideoToolbox, while VLCKit's macOS build sends every HTTP request through the system proxy and ignores its bypass list. VLC can still be picked per video from the player's gear menu. On macOS, MPVKit also needs its `Libluajit` binary target, which the tvOS build skips. The build is signed to run locally, so it needs no team or provisioning profile. Run the `MarqueeMac` scheme with *My Mac* as the destination, or build from the command line:
 
@@ -45,7 +47,7 @@ VLCKit, mpv and AVPlayer all build for the Mac because VLCKit and MPVKit ship ma
 xcodebuild -project AListTV.xcodeproj -scheme MarqueeMac -destination 'platform=macOS' build
 ```
 
-Not on the Mac yet: fixing a poster's TMDB match, Top Shelf and Dolby Vision display switching.
+Not on the Mac yet: Top Shelf and Dolby Vision display switching.
 
 ## Repository layout
 

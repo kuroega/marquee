@@ -83,6 +83,9 @@ struct MacBrowserView: View {
                     if item.isDirectory, let path = item.virtualPath, gallery.isRoot(path) {
                         Image(systemName: "film.stack").foregroundStyle(.secondary).help("In your library")
                     }
+                    if let path = item.virtualPath, gallery.isExclusion(path) {
+                        Image(systemName: "eye.slash").foregroundStyle(.secondary).help("Excluded from your library")
+                    }
                     if !item.isDirectory, item.fileType == .video, let path = item.virtualPath {
                         statusMark(path)
                     }
@@ -150,17 +153,21 @@ struct MacBrowserView: View {
             Button("Open") { browser.open(item) }
             if let path = item.virtualPath {
                 Divider()
-                Button(gallery.isRoot(path) ? "Remove from Library" : "Add to Library") { gallery.toggleRoot(path) }
-                if gallery.isExclusion(path) {
-                    Button("Show in Library Again") { gallery.include(path) }
-                } else if gallery.canExclude(path) {
-                    Button("Hide from Library") { gallery.exclude([path]) }
+                if gallery.isRoot(path) {
+                    Button("Remove from Library") { gallery.toggleRoot(path) }
+                } else if !gallery.isExcluded(path) {
+                    Button("Add to Library") { gallery.toggleRoot(path) }
                 }
+                exclusionButton(path)
             }
         } else {
             Button(item.fileType == .video ? "Play" : "Open") { browser.open(item) }
             if let path = item.virtualPath, gallery.catalog.title(forPath: path) != nil {
                 Button("Show in Library") { gallery.reveal(path: path) }
+            }
+            if item.fileType == .video, let path = item.virtualPath {
+                Divider()
+                exclusionButton(path)
             }
         }
         Divider()
@@ -169,6 +176,15 @@ struct MacBrowserView: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(path, forType: .string)
             }
+        }
+    }
+
+    /// Keeps a folder or video out of the library and TMDB lookups, or lets it back in.
+    @ViewBuilder private func exclusionButton(_ path: String) -> some View {
+        if gallery.isExclusion(path) {
+            Button("Include in Library") { gallery.include(path) }
+        } else if gallery.canExclude(path) {
+            Button("Exclude from Library") { gallery.exclude([path]) }
         }
     }
 

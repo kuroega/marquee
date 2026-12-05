@@ -86,6 +86,7 @@ struct MacLibraryView: View {
             }
         }
         .toolbar { toolbar }
+        .modifier(MacMatchPresentation(presenter: gallery.matchPresenter, gallery: gallery))
         .environment(\.macActions, actions)
         .focusedSceneValue(\.macActions, actions)
         .onAppear {
@@ -259,6 +260,14 @@ struct MacLibraryView: View {
                     try? await Task.sleep(for: .milliseconds(250))
                 }
                 gallery.reveal(path: path)
+            }
+        }
+        if arguments.contains("-mac-fix-match") {
+            Task {
+                for _ in 0..<40 where gallery.shelves.unindexed.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                if let title = gallery.shelves.unindexed.first { gallery.fixMatch(for: title) }
             }
         }
     }
