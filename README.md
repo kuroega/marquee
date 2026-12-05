@@ -6,7 +6,7 @@ Marquee turns the files on your AList server into a library you can browse from 
 
 - **Gallery.** Shows and movies appear as poster shelves using TMDB metadata, with a *Watching* row that tracks started series until you've seen every episode.
 - **Files.** *Recents* and a full *Browse* view of your storages.
-- **Player.** Built on VLCKit, so MKV, HEVC, multiple audio tracks and styled (libass) subtitles play natively.
+- **Player.** Built on VLCKit, so MKV, HEVC, multiple audio tracks and styled (libass) subtitles play natively. Each video can also be switched to mpv (MPVKit) or Apple's AVPlayer from the player's engine menu, and keeps that choice.
 - **Top Shelf.** Your *Watching* shows on the tvOS home screen.
 
 > Marquee is an unofficial, community client. It is not affiliated with the AList project.
@@ -55,7 +55,8 @@ Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) co
 ## Acknowledgements
 
 - [AList](https://github.com/AlistGo/alist), the file server this app is a client for
-- [VLCKit](https://code.videolan.org/videolan/VLCKit), the media playback engine (LGPL-2.1)
+- [VLCKit](https://code.videolan.org/videolan/VLCKit), the default media playback engine (LGPL-2.1)
+- [MPVKit](https://github.com/mpvkit/MPVKit), the libmpv/FFmpeg build behind the mpv engine (LGPL-3.0 build)
 - [TMDB](https://www.themoviedb.org), which supplies the metadata and artwork. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## License

@@ -23,6 +23,29 @@ Local copies on the maintainer's Mac:
   5. Build with `xcodebuild -workspace <that>.xcworkspace -scheme AListTV …`.
 - If VLCKit is bumped, the zip name and checksum change. Update this table once the new zip is downloaded.
 
+## MPVKit Binary
+
+The mpv engine uses MPVKit `1.1.0-n9.0.2`, pinned in the project. Its product `MPVKit` is the LGPL build: FFmpeg reports "LGPL version 3 or later" (`--enable-version3`). Never switch to `MPVKit-GPL`. The product is about 28 binary targets (libmpv, FFmpeg, libplacebo, MoltenVK, …) from `github.com/mpvkit/*` releases. GitHub serves them quickly, unlike videolan.
+
+| Path | What |
+| --- | --- |
+| `~/Developer/SDK/MPVKit-LGPL/*.xcframework.zip` | The 8 LGPL-only zips: `Libmpv`, `Libavcodec`, `Libavdevice`, `Libavfilter`, `Libavformat`, `Libavutil`, `Libswresample`, `Libswscale`. |
+| `~/Developer/SDK/MPVKit/*.xcframework.zip` | The GPL zips of the same release. Use only the 20 shared libraries from here (`Libass`, `Libplacebo`, `MoltenVK`, `Libdav1d`, `gnutls`, …). Skip the `-GPL` FFmpeg/libmpv zips and `Libsmbclient`. |
+
+All checksums match MPVKit's `Package.swift` at that tag.
+
+- For local builds, override the package the same way as VLCKit:
+  1. Make a folder named `MPVKit` holding the unzipped xcframeworks: the 8 LGPL ones plus the 20 shared ones, 28 in total. Run `xattr -cr` on it.
+  2. Add a `Package.swift` that declares the product `MPVKit` from `_MPVKit` → `Libmpv`, `_FFmpeg`, `Libuchardet`, `Libbluray`. Copy the target lists and linker settings from MPVKit's non-GPL targets.
+  3. Add the folder to the override workspace next to `VLCKit`.
+- To check a build is LGPL, run `strings` on `Frameworks/Libavutil.framework/Libavutil` in the built app. It must say "LGPL version 3 or later".
+- **Keep MPVKit linked before VLCKit** (its entries come first in the app target's *Frameworks* phase and package products). VLCKit exports its own FFmpeg, libplacebo, libass and FreeType symbols. If VLCKit comes first, libmpv binds to those copies, and mpv shows a solid purple frame with libplacebo `max_tex_2d_dim` errors. To check, run `nm -m <app>/AListTV.debug.dylib | grep '(from VLCKit)'`. It should list only `VLC*` classes and `clock_gettime`.
+- The VideoToolbox hwaccel fails in the tvOS Simulator (`Failed setup for format videotoolbox_vld`), so mpv decodes in software there.
+
+## Player Benchmark
+
+`scripts/player-benchmark/` compares VLC and mpv in the tvOS Simulator against a local AList (`alist/` built with `go build -tags=jsoniter`), through a measuring proxy that counts bytes and Range requests and can throttle. The app's DEBUG-only harness (`-player-benchmark <proxy>/__bench`, `AListTV/App/PlayerBenchmark.swift`) plays each plan entry on a fresh adapter. See the scripts' README for setup and how to read the results.
+
 ## Contribution Workflow
 
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md). Never commit or push to `main` directly. Branch from the latest `main` using one of the prefixes `feat/`, `fix/`, `perf/`, `refactor/`, `docs/`, `chore/`, and land changes through a pull request.

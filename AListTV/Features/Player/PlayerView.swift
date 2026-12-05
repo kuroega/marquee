@@ -29,6 +29,8 @@ struct PlayerView: View {
             VLCPlayerContainerView(adapter: adapter, coordinator: coordinator, dismiss: dismiss, exitRequestID: exitRequestID)
         } else if let adapter = coordinator.controller as? NativePlayerControllerAdapter {
             NativePlayerContainerView(adapter: adapter, coordinator: coordinator, dismiss: dismiss, exitRequestID: exitRequestID)
+        } else if let adapter = coordinator.controller as? MPVPlayerControllerAdapter {
+            MPVPlayerContainerView(adapter: adapter, coordinator: coordinator, dismiss: dismiss, exitRequestID: exitRequestID)
         }
     }
 }
@@ -117,6 +119,48 @@ struct NativePlayerContainerView: View {
     }
 }
 
+struct MPVPlayerRepresentable: UIViewRepresentable {
+    let adapter: MPVPlayerControllerAdapter
+    func makeUIView(context: Context) -> UIView { adapter.videoView }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+struct MPVPlayerContainerView: View {
+    @ObservedObject var adapter: MPVPlayerControllerAdapter
+    @ObservedObject var coordinator: PlayerCoordinator
+    let dismiss: DismissAction
+    let exitRequestID: Int
+
+    var body: some View {
+        ImmersivePlaybackStage(
+            coordinator: coordinator,
+            exitRequestID: exitRequestID,
+            currentTime: adapter.currentTime,
+            duration: adapter.duration,
+            isPlaying: adapter.isPlaying,
+            isSeekable: adapter.isSeekable,
+            isBuffering: adapter.isBuffering,
+            bufferedTime: adapter.bufferedTime,
+            audioTracks: adapter.audioTracks,
+            embeddedSubtitleTracks: adapter.embeddedSubtitleTracks,
+            selectedExternalSubtitleID: adapter.selectedExternalSubtitleID,
+            subtitleAppearance: coordinator.subtitleAppearance,
+            subtitleOverlay: coordinator.subtitleOverlay,
+            updateSubtitleAppearance: coordinator.updateSubtitleAppearance,
+            diagnostics: adapter.diagnostics,
+            play: adapter.play,
+            pause: adapter.pause,
+            seek: { seconds in Task { await adapter.seek(to: seconds) } },
+            seekAndPlay: { seconds in Task { await adapter.seek(to: seconds); adapter.play() } },
+            selectAudio: adapter.selectAudioTrack,
+            setDiagnosticsEnabled: adapter.setDiagnosticsEnabled,
+            close: { coordinator.playerDidDisappear(); dismiss() }
+        ) {
+            MPVPlayerRepresentable(adapter: adapter)
+        }
+    }
+}
+
 #if DEBUG
 struct FixturePlayerContainerView: View {
     @ObservedObject var fixture: FixturePlayerController
@@ -156,8 +200,8 @@ struct FixturePlayerContainerView: View {
 #endif
 
 private struct ImmersivePlaybackStage<VideoContent: View>: View {
-    private enum FocusTarget: Hashable { case surface, close, playPause, rewind, timeline, forward, subtitles, audio, skipSegments, autoplay, diagnostics, panel, panelItem, appearance, appearanceFont, appearanceReset, appearanceBack, resume, startOver, coverFlow }
-    private enum PresentedPanel: Equatable { case subtitles, audio, subtitleAppearance, skipSegments }
+    private enum FocusTarget: Hashable { case surface, close, playPause, rewind, timeline, forward, subtitles, audio, skipSegments, autoplay, engine, diagnostics, failureAction, panel, panelItem, appearance, appearanceFont, appearanceReset, appearanceBack, resume, startOver, coverFlow }
+    private enum PresentedPanel: Equatable { case subtitles, audio, subtitleAppearance, skipSegments, engine }
 
     @ObservedObject var coordinator: PlayerCoordinator
     let exitRequestID: Int
@@ -235,8 +279,9 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
             }
 
             if chromeVisible {
+                // The failure card's actions own focus while it is shown.
                 chrome
-                    .disabled(presentedPanel != nil)
+                    .disabled(presentedPanel != nil || coordinator.isTerminalFailure)
                     .opacity(presentedPanel != nil ? 0.3 : 1)
                     .transition(.opacity.combined(with: .offset(y: 24)))
             }
@@ -259,6 +304,9 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else if panel == .skipSegments {
                     skipSegmentsPanel
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                } else if panel == .engine {
+                    enginePanel
                         .transition(.opacity.combined(with: .move(edge: .trailing)))
                 } else {
                     trackPanel(panel)
@@ -284,7 +332,10 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
             }
         }
         .ignoresSafeArea()
-        .defaultFocus($focus, coordinator.resumePrompt == nil ? .playPause : .resume)
+        .defaultFocus($focus, coordinator.isTerminalFailure ? .failureAction : coordinator.resumePrompt == nil ? .playPause : .resume)
+        .onChange(of: coordinator.isTerminalFailure) { _, failed in
+            focus = failed ? .failureAction : .playPause
+        }
         .animation(.easeOut(duration: 0.3), value: chromeVisible)
         .animation(.spring(response: 0.4, dampingFraction: 0.86), value: presentedPanel)
         .animation(.easeOut(duration: 0.2), value: diagnostics != nil)
@@ -497,6 +548,15 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                 .accessibilityLabel("Autoplay next")
                 .accessibilityValue(autoPlayAccessibilityValue)
 
+                if coordinator.availableEngines.count > 1 {
+                    Button(action: { openPanel(.engine) }) { Label("Player", systemImage: "play.rectangle.on.rectangle") }
+                        .buttonStyle(GlassIconButtonStyle(isActive: coordinator.engineOverride != nil))
+                        .focused($focus, equals: .engine)
+                        .accessibilityIdentifier("player.engine")
+                        .accessibilityLabel("Player")
+                        .accessibilityValue(coordinator.activeEngine.shortTitle)
+                }
+
                 Button(action: { setDiagnosticsEnabled(diagnostics == nil) }) { Label("Diagnostics", systemImage: "waveform.path.ecg") }
                     .buttonStyle(GlassIconButtonStyle(isActive: diagnostics != nil))
                     .focused($focus, equals: .diagnostics)
@@ -684,6 +744,51 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
         .focusSection()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(isSubtitles ? "player.subtitle-panel" : "player.audio-panel")
+    }
+
+    /// The player for this video: automatic, or one the viewer keeps for it.
+    private var enginePanel: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            panelHeader("Player") {
+                Button("Close") { dismissPanel() }
+                    .buttonStyle(PillButtonStyle())
+                    .accessibilityIdentifier("player.engine-panel-close")
+            }
+            Text("Remembered for this video. Playback continues from the current position.")
+                .font(.system(size: 24))
+                .foregroundStyle(.white.opacity(0.55))
+                .padding(.horizontal, 24)
+            VStack(alignment: .leading, spacing: 4) {
+                trackRow(title: "Automatic", detail: coordinator.automaticEngine.title, selected: coordinator.engineOverride == nil) {
+                    coordinator.selectEngine(nil)
+                    dismissPanel()
+                }
+                ForEach(coordinator.availableEngines) { engine in
+                    trackRow(title: engine.title, detail: Self.engineDetail(engine), selected: coordinator.engineOverride == engine) {
+                        coordinator.selectEngine(engine)
+                        dismissPanel()
+                    }
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .padding(44)
+        .frame(width: 780)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .glassPanel(cornerRadius: 44)
+        .padding(40)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .focusSection()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("player.engine-panel")
+    }
+
+    private static func engineDetail(_ engine: PlaybackEngine) -> String {
+        switch engine {
+        case .vlc: "Plays almost any file"
+        case .mpv: "libmpv with VideoToolbox decoding"
+        case .native: "MP4/MOV and Dolby Vision; no MKV"
+        }
     }
 
     @ViewBuilder
@@ -1022,12 +1127,24 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
             HStack(spacing: 22) {
                 Button("Try Again") { coordinator.retryPlayback() }
                     .buttonStyle(PillButtonStyle(prominence: .primary))
+                    .focused($focus, equals: .failureAction)
                     .accessibilityIdentifier("player.retry")
                 Button("Done") { close() }
                     .buttonStyle(PillButtonStyle())
                     .accessibilityIdentifier("player.failure-done")
             }
             .padding(.top, 14)
+            let otherEngines = coordinator.availableEngines.filter { $0 != coordinator.activeEngine }
+            if !otherEngines.isEmpty {
+                HStack(spacing: 22) {
+                    ForEach(otherEngines) { engine in
+                        Button("Play with \(engine.shortTitle)") { coordinator.selectEngine(engine) }
+                            .buttonStyle(PillButtonStyle())
+                            .accessibilityIdentifier("player.retry-with-\(engine.rawValue)")
+                    }
+                }
+                .focusSection()
+            }
         }
         .padding(56)
         .frame(width: 820)
@@ -1289,6 +1406,7 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
         let target: FocusTarget = switch presentedPanel {
         case .audio: .audio
         case .skipSegments: .skipSegments
+        case .engine: .engine
         default: .subtitles
         }
         presentedPanel = nil

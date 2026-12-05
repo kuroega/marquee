@@ -72,6 +72,10 @@ This document is the normative behavior source for the tvOS 17 milestone. The te
 
 **Given** the user has enabled automatic next playback, **when** a video or audio item reaches its natural end, **then** the client MUST fetch the current directory, filter to video and audio items, sort them by filename in ascending natural order, and play the item immediately after the completed item. Directories, subtitle files, and other non-media files MUST be skipped. The client MUST NOT wrap from the last item to the first, MUST keep the player presented during a transition, and MUST ignore stop events caused by replacement, failure recovery, pause, or exit. The preference MUST persist across launches and default to enabled for new installations.
 
+### TVOS-PLAY-009 — Per-video playback engine
+
+**Given** playback of a video, **when** the user opens the player's engine menu, **then** it MUST offer Automatic and each engine this device has: VLC (VLCKit), mpv (MPVKit) and Apple AVPlayer. Automatic MUST play a Dolby Vision stream offered by the server on AVPlayer when the device can decode it, and every other file on VLC. Choosing an engine MUST reopen the current file on it from the current position and keep the external subtitle selection; the choice MUST persist for that file (keyed like resume progress) across launches, and choosing Automatic MUST forget it. Other files MUST be unaffected. When playback fails, the failure card MUST offer the other engines, and its actions MUST take focus from the transport controls.
+
 ## Transport security
 
 ### TVOS-SEC-001 — System TLS only

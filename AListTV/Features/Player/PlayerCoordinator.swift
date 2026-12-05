@@ -56,9 +56,26 @@ final class PlayerCoordinator: ObservableObject {
     @Published private(set) var skipFeedback: String?
     let subtitleOverlay = SubtitleOverlayModel()
 
-    /// The player for the current file: `standardController` (VLC), or the
-    /// Dolby Vision-capable native player when the file needs it.
+    /// The player for the current file: `standardController` (VLC), mpv, or
+    /// the native AVPlayer, as the file's engine choice resolves.
     @Published private(set) var controller: any PlayerControlling
+    /// The engine playing the current file.
+    @Published private(set) var activeEngine: PlaybackEngine = .vlc
+    /// The engine the current file plays on without a choice of its own:
+    /// AVPlayer for a Dolby Vision stream it can play, VLC otherwise.
+    @Published private(set) var automaticEngine: PlaybackEngine = .vlc
+    /// The viewer's engine for the current file; nil means automatic.
+    @Published private(set) var engineOverride: PlaybackEngine?
+    /// The engines this device can offer, in menu order.
+    var availableEngines: [PlaybackEngine] {
+        PlaybackEngine.allCases.filter { engine in
+            switch engine {
+            case .vlc: true
+            case .mpv: mpvControllerFactory != nil
+            case .native: nativeController != nil
+            }
+        }
+    }
     var nowPlayingTitle: String { currentObject?.name ?? "Now Playing" }
     var nowPlayingPath: String? { currentObject?.virtualPath }
     var isTerminalFailure: Bool {
@@ -67,7 +84,17 @@ final class PlayerCoordinator: ObservableObject {
     }
     private let api: any AListAPI
     private let standardController: any PlayerControlling
-    private let dolbyVisionController: (any PlayerControlling)?
+    /// AVPlayer: Dolby Vision streams by default, any file the viewer sends to it.
+    private let nativeController: (any PlayerControlling)?
+    /// Whether the native player gets the server's Dolby Vision stream.
+    private let nativePlaysDolbyVision: Bool
+    private let mpvControllerFactory: (@MainActor () -> any PlayerControlling)?
+    /// Created the first time a file plays on mpv.
+    private var mpvController: (any PlayerControlling)?
+    private let engineStore: PlaybackEngineStore
+    private var allControllers: [any PlayerControlling] {
+        [standardController, nativeController, mpvController].compactMap { $0 }
+    }
     private let progressStore: PlaybackProgressStore
     private let subtitleAppearanceStore: SubtitleAppearanceStore
     private let playbackSettingsStore: PlaybackSettingsStore
@@ -111,7 +138,10 @@ final class PlayerCoordinator: ObservableObject {
     init(
         api: any AListAPI,
         controller: any PlayerControlling,
-        dolbyVisionController: (any PlayerControlling)? = nil,
+        nativeController: (any PlayerControlling)? = nil,
+        nativePlaysDolbyVision: Bool = true,
+        mpvControllerFactory: (@MainActor () -> any PlayerControlling)? = nil,
+        engineStore: PlaybackEngineStore = PlaybackEngineStore(),
         progressStore: PlaybackProgressStore,
         subtitleAppearanceStore: SubtitleAppearanceStore = SubtitleAppearanceStore(),
         playbackSettingsStore: PlaybackSettingsStore = PlaybackSettingsStore(),
@@ -129,7 +159,10 @@ final class PlayerCoordinator: ObservableObject {
         self.api = api
         self.controller = controller
         standardController = controller
-        self.dolbyVisionController = dolbyVisionController
+        self.nativeController = nativeController
+        self.nativePlaysDolbyVision = nativePlaysDolbyVision
+        self.mpvControllerFactory = mpvControllerFactory
+        self.engineStore = engineStore
         self.progressStore = progressStore
         self.subtitleAppearanceStore = subtitleAppearanceStore
         self.playbackSettingsStore = playbackSettingsStore
@@ -144,7 +177,7 @@ final class PlayerCoordinator: ObservableObject {
         self.resumeCountdownInterval = resumeCountdownInterval
         self.skipCheckInterval = skipCheckInterval
         standardController.setSubtitleAppearance(subtitleAppearance)
-        dolbyVisionController?.setSubtitleAppearance(subtitleAppearance)
+        nativeController?.setSubtitleAppearance(subtitleAppearance)
     }
 
     static func loadSubtitleData(from url: URL) async throws -> Data {
@@ -189,6 +222,7 @@ final class PlayerCoordinator: ObservableObject {
         discoveryTask?.cancel()
         subtitleSelectionTask?.cancel()
         currentObject = object
+        engineOverride = progressIdentity.flatMap(engineStore.engine(for:))
         if siblingMediaFolder != AListPath.parent(of: path) {
             resetSiblingMedia()
         }
@@ -454,8 +488,7 @@ final class PlayerCoordinator: ObservableObject {
         guard subtitleAppearance != appearance else { return }
         subtitleAppearance = appearance
         subtitleAppearanceStore.save(appearance)
-        standardController.setSubtitleAppearance(appearance)
-        dolbyVisionController?.setSubtitleAppearance(appearance)
+        allControllers.forEach { $0.setSubtitleAppearance(appearance) }
         guard currentObject != nil, state == .playing else { return }
         subtitleAppearanceReloadID = UUID()
         let reloadID = subtitleAppearanceReloadID
@@ -669,30 +702,78 @@ final class PlayerCoordinator: ObservableObject {
         return try? AListPath.join(parent: parent, name: object.name)
     }
 
-    /// Picks the player for a file. The Dolby Vision stream goes to the native
-    /// player when the server offers one (the compatible stream would render
-    /// with wrong colors) and this device has that player; VLC otherwise.
+    /// Picks the player for a file: the viewer's choice for it, else the
+    /// automatic one. The Dolby Vision stream goes to the native player when
+    /// the server offers one (the compatible stream would render with wrong
+    /// colors) and this device can decode it; VLC plays everything else.
     private func loadMedia(_ detail: FileDetail, preservingSelections: Bool) throws {
+        let dolbyVisionStream = nativePlaysDolbyVision && nativeController != nil ? detail.dolbyVision : nil
+        automaticEngine = dolbyVisionStream == nil ? .vlc : .native
+        let engine = engineOverride.flatMap { availableEngines.contains($0) ? $0 : nil } ?? automaticEngine
         let next: any PlayerControlling
         let url: URL
-        if let stream = detail.dolbyVision, let native = dolbyVisionController {
-            next = native
-            url = try PlayableURLValidator.validate(stream.url)
-        } else {
+        switch engine {
+        case .native:
+            next = nativeController ?? standardController
+            url = try PlayableURLValidator.validate(dolbyVisionStream?.url ?? detail.rawURL)
+        case .mpv:
+            next = resolvedMPVController() ?? standardController
+            url = try PlayableURLValidator.validate(detail.rawURL)
+        case .vlc:
             next = standardController
             url = try PlayableURLValidator.validate(detail.rawURL)
         }
         if next !== controller {
             controller.stop()
+            controller.setDiagnosticsEnabled(false)
             controller = next
         }
+        activeEngine = engine
         controller.replaceCurrentItem(url: url, preservingSelections: preservingSelections)
+        monitorEvents(of: controller)
+    }
+
+    private func resolvedMPVController() -> (any PlayerControlling)? {
+        if let mpvController { return mpvController }
+        guard let mpvControllerFactory else { return nil }
+        let created = mpvControllerFactory()
+        created.setSubtitleAppearance(subtitleAppearance)
+        mpvController = created
+        return created
+    }
+
+    /// Plays the current file on `engine` from where it is now, and keeps that
+    /// choice for the file; nil returns it to the automatic player.
+    func selectEngine(_ engine: PlaybackEngine?) {
+        guard let identity = progressIdentity, engine.map(availableEngines.contains) ?? true else { return }
+        let previous = engineOverride ?? automaticEngine
+        engineOverride = engine
+        engineStore.save(engine, for: identity)
+        let next = engine ?? automaticEngine
+        guard next != previous || isTerminalFailure, isPresented else { return }
+        let session = sessionID
+        // A pending resume offer is taken: the new engine starts where it points.
+        let position = resumePrompt?.position ?? controller.currentTime
+        resumeTask?.cancel()
+        resumeTask = nil
+        resumePrompt = nil
+        refreshCount = 0
+        lastInterruptionPosition = nil
+        state = .loading
+        Task { [weak self] in await self?.reloadMedia(at: position, session: session) }
     }
 
     private func startMonitoring(session: UUID) {
-        for source in [standardController, dolbyVisionController].compactMap({ $0 }) {
+        allControllers.forEach(monitorEvents(of:))
+        startPeriodicTasks(session: session)
+    }
+
+    /// Relays a player's events while it is the current one. Idempotent, so a
+    /// player created mid-session (mpv) is picked up when it first loads.
+    private func monitorEvents(of source: any PlayerControlling) {
+        do {
             let id = ObjectIdentifier(source)
-            guard eventTasks[id] == nil else { continue }
+            guard eventTasks[id] == nil else { return }
             let events = source.events
             eventTasks[id] = Task { [weak self] in
                 for await event in events {
@@ -715,6 +796,9 @@ final class PlayerCoordinator: ObservableObject {
                 }
             }
         }
+    }
+
+    private func startPeriodicTasks(session: UUID) {
         progressTask?.cancel()
         progressTask = Task { [weak self] in
             while !Task.isCancelled {
