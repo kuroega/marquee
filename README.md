@@ -1,6 +1,6 @@
 # Marquee
 
-A native Apple TV client for [AList](https://github.com/AlistGo/alist) servers, with a macOS app in preview.
+A native Apple TV client for [AList](https://github.com/AlistGo/alist) servers, with a companion macOS app.
 
 Marquee turns the files on your AList server into a library you can browse from the couch.
 
@@ -34,9 +34,9 @@ Signing comes from `Config/Signing.xcconfig`, which picks up your git-ignored `C
 
 Watch history syncs through the user's private CloudKit database when the build turns it on. Set `MARQUEE_ICLOUD = YES` in `Config/Signing.local.xcconfig`: both apps then use the container `iCloud.<bundle ID prefix>`, and the Mac app is signed with your Apple Development certificate instead of ad hoc. Your team's App IDs need iCloud (CloudKit) with that container and Push Notifications; automatic signing sets them up on the first build.
 
-What syncs: resume points, watched marks, *Recents* and the engine picked per video. A file is matched across devices by username, file name and size rather than by server address or folder, so a device on Tailscale shares history with one on the LAN, and a video moved to another folder on the server keeps its history. Files a device never learned the size of match by path. What stays on each device: library folders, scans, exclusions and TMDB matches.
+What syncs: resume points, watched marks, *Recents* and the engine picked per video. A file is matched across devices by username, file name and size rather than by server address or folder, so a device on Tailscale shares history with one on the LAN, and a video moved to another folder on the server keeps its history. Files a device never learned the size of match by path. What stays on each device: library folders, scans, exclusions, TMDB matches and the opening/ending skip set for each folder.
 
-## macOS app (preview)
+## macOS app
 
 The `MarqueeMac` scheme builds a native macOS 15+ app. It reuses the tvOS app's view models, AList client, gallery database and player engines, and has its own Mac interface in `MarqueeMac/`:
 
@@ -44,7 +44,7 @@ The `MarqueeMac` scheme builds a native macOS 15+ app. It reuses the tvOS app's 
 - **Fixing matches.** Fix Match… searches TMDB for the right title, previews the file renames it calls for and applies the match, with or without renaming. When Refresh Metadata finds no exact match, the app offers the closest matches.
 - **Excluding.** Right-click a poster, an episode or a file or folder in Browse to exclude it from the library: it leaves the shelves and isn't looked up on TMDB. Settings → Library lists exclusions and lets you include them again.
 - **Browse.** A sortable Finder-style table with a path bar. Double-click to open, and right-click a folder to add it to the library.
-- **Player window.** A separate, resizable window with native full screen. The controls appear when you move the pointer and hide while playing. There's a scrubber with a hover time preview, and menus for audio, subtitles (including delay), the playback engine and other videos in the folder.
+- **Player window.** A separate, resizable window with native full screen. The controls appear when you move the pointer and hide while playing. There's a scrubber with a hover time preview, and menus for audio, subtitles (including delay), skipping the opening and ending, the playback engine and other videos in the folder.
 - **Keyboard.** In the player, Space or K plays and pauses, ← → or J L skip 10 s (30 s with Shift) and F toggles full screen. In the menu bar, ⌘1–⌘6 switch sections, ⌘[ goes back, ⌘R refreshes and the Playback menu has the rest.
 - **Settings (⌘,).** Account, library folders, exclusions and metadata, auto-play and subtitle appearance.
 
@@ -56,7 +56,7 @@ xcodebuild -project AListTV.xcodeproj -scheme MarqueeMac -destination 'platform=
 
 The Mac app icon is generated from the tvOS icon layers. After changing the tvOS icon, run `swift scripts/make-mac-icon.swift` from the repo root.
 
-Not on the Mac yet: Top Shelf and Dolby Vision display switching.
+The Mac app has all of the tvOS app's features except Top Shelf and Dolby Vision display switching, which only exist on tvOS (macOS handles HDR output itself), and the player's diagnostics overlay.
 
 ## Repository layout
 
@@ -69,6 +69,8 @@ Not on the Mac yet: Top Shelf and Dolby Vision display switching.
 | `Config/` | Info.plists, entitlements, TMDB config template |
 | `specs/` | Behavior spec, API contract and test traceability |
 | `alist/` | AList server ([kuroega/alist@tvos-server](https://github.com/kuroega/alist/tree/tvos-server)), as a git submodule for local backend testing |
+
+[ARCHITECTURE.md](ARCHITECTURE.md) shows how the tvOS and macOS apps share these sources and where they differ.
 
 The submodule is only needed to run a local test backend. The app itself talks to any AList server through the standard HTTP API. To build and run that backend and validate on a device, see [RUNBOOK.md](RUNBOOK.md) (in Chinese).
 

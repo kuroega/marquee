@@ -69,6 +69,10 @@ private struct MacPlaybackMenuItems: View {
             Button("Reset", action: coordinator.resetSubtitleOffset)
         }
         .disabled(!playing || coordinator.subtitleSelection == .off)
+        Menu("Skip Opening & Ending") {
+            MacSkipSegmentsMenuItems(coordinator: coordinator)
+        }
+        .disabled(!playing)
         Divider()
         Toggle("Play Next Automatically", isOn: $coordinator.isAutoPlayEnabled)
     }
