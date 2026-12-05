@@ -4,7 +4,11 @@ import CoreText
 import Foundation
 import Libmpv
 import QuartzCore
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// libmpv-backed controller (MPVKit). Video is drawn by `vo=gpu-next` through
 /// MoltenVK into the view's CAMetalLayer, decoded by VideoToolbox when it can.
@@ -14,7 +18,7 @@ import UIKit
 /// reads from the resume point instead of from the beginning of the file.
 @MainActor
 final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerControlling {
-    let videoView = MPVVideoView()
+    let videoView = MPVVideoView(frame: .zero)
     let events: AsyncStream<PlayerEvent>
 
     @Published private(set) var currentTime: TimeInterval = 0
@@ -70,10 +74,14 @@ final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
         events = AsyncStream { captured = $0 }
         continuation = captured
         super.init()
+#if !os(macOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+#endif
         setUpMPV()
+#if canImport(UIKit)
         NotificationCenter.default.addObserver(self, selector: #selector(didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(willEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+#endif
     }
 
     private func setUpMPV() {
@@ -603,6 +611,7 @@ final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
 }
 
 /// The view mpv renders into: its backing layer is the Metal layer.
+#if canImport(UIKit)
 final class MPVVideoView: UIView {
     override static var layerClass: AnyClass { MPVMetalLayer.self }
     var metalLayer: MPVMetalLayer { layer as! MPVMetalLayer }
@@ -616,6 +625,28 @@ final class MPVVideoView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
+#else
+final class MPVVideoView: NSView {
+    let metalLayer = MPVMetalLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        metalLayer.backgroundColor = NSColor.black.cgColor
+        metalLayer.framebufferOnly = true
+        metalLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        wantsLayer = true
+    }
+
+    override func makeBackingLayer() -> CALayer { metalLayer }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        metalLayer.contentsScale = window?.backingScaleFactor ?? metalLayer.contentsScale
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+#endif
 
 /// MoltenVK sets the drawable to 1×1 to finish a presentation, which flickers
 /// and can leave the picture at that size (mpv-player/mpv#13651).

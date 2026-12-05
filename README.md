@@ -1,6 +1,6 @@
 # Marquee
 
-A native Apple TV client for [AList](https://github.com/AlistGo/alist) servers.
+A native Apple TV client for [AList](https://github.com/AlistGo/alist) servers, with an early macOS build.
 
 Marquee turns the files on your AList server into a library you can browse from the couch.
 
@@ -29,11 +29,26 @@ open AListTV.xcodeproj
 
 Signing comes from `Config/Signing.xcconfig`, which picks up your git-ignored `Config/Signing.local.xcconfig`. Set `DEVELOPMENT_TEAM` to your team ID and `MARQUEE_BUNDLE_ID_PREFIX` to a bundle ID your team can register; the Top Shelf extension and App Group are derived from it. The Simulator builds without it. Then run the `AListTV` scheme on an Apple TV or the tvOS Simulator.
 
+## macOS build (preview)
+
+The `MarqueeMac` scheme builds the same sources as a native macOS 14+ app. For now it is the TV interface in a window:
+
+- The whole UI is laid out at 1920×1080 and scaled to fit the window, and the player opens as a sheet that fills it.
+- The keyboard stands in for the Siri Remote in the player: Esc is Menu, Return is Select, Space is Play/Pause, and the arrow keys are the directional pad. The mouse works for buttons and fields.
+- There is no Top Shelf, no Match Content display switching and no hover highlight.
+- The build is signed to run locally ("Sign to Run Locally"), so it needs no team or provisioning profile.
+
+All three engines (VLCKit, mpv, AVPlayer) work on the Mac because VLCKit and MPVKit ship macOS slices. On macOS, MPVKit also needs its `Libluajit` binary target, which the tvOS build skips. Run the `MarqueeMac` scheme with *My Mac* as the destination, or build from the command line:
+
+```sh
+xcodebuild -project AListTV.xcodeproj -scheme MarqueeMac -destination 'platform=macOS' build
+```
+
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `AListTV/` | App sources (SwiftUI) |
+| `AListTV/` | App sources (SwiftUI), shared by the tvOS app and the macOS build. `App/PlatformCompat.swift` holds the platform shims. |
 | `AListTVTopShelf/` | Top Shelf extension |
 | `AListTVTests/`, `AListTVUITests/` | Unit and UI tests |
 | `Config/` | Info.plists, entitlements, TMDB config template |

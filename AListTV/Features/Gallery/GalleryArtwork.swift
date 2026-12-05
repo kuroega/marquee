@@ -1,12 +1,16 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Downloads, decodes and caches artwork. TMDB image URLs never change, so
 /// responses are served from a large disk cache and decoded images from memory.
 final class ArtworkPipeline: @unchecked Sendable {
     static let shared = ArtworkPipeline()
 
-    private let memory = NSCache<NSURL, UIImage>()
+    private let memory = NSCache<NSURL, PlatformImage>()
     private let diskCache: URLCache
     private let session: URLSession
     private let inflight = InflightImages()
@@ -22,19 +26,24 @@ final class ArtworkPipeline: @unchecked Sendable {
         session = URLSession(configuration: configuration)
     }
 
-    func cached(_ url: URL) -> UIImage? {
+    func cached(_ url: URL) -> PlatformImage? {
         memory.object(forKey: url as NSURL)
     }
 
-    func image(for url: URL) async -> UIImage? {
+    func image(for url: URL) async -> PlatformImage? {
         if let hit = cached(url) { return hit }
         return await inflight.run(url) { [session, memory] in
             guard let result = try? await session.data(from: url),
                   (result.1 as? HTTPURLResponse)?.statusCode == 200,
-                  let decoded = UIImage(data: result.0) else { return nil }
+                  let decoded = PlatformImage(data: result.0) else { return nil }
             // Decode off the main thread so scrolling never stalls on JPEG work.
+#if canImport(UIKit)
             let prepared = await decoded.byPreparingForDisplay() ?? decoded
             let cost = Int(prepared.size.width * prepared.size.height * prepared.scale * prepared.scale * 4)
+#else
+            let prepared = decoded
+            let cost = Int(prepared.size.width * prepared.size.height * 4 * 4)
+#endif
             memory.setObject(prepared, forKey: url as NSURL, cost: cost)
             return prepared
         }
@@ -55,9 +64,9 @@ final class ArtworkPipeline: @unchecked Sendable {
 
 /// Coalesces concurrent requests for the same image.
 private actor InflightImages {
-    private var tasks: [URL: Task<UIImage?, Never>] = [:]
+    private var tasks: [URL: Task<PlatformImage?, Never>] = [:]
 
-    func run(_ url: URL, _ work: @escaping @Sendable () async -> UIImage?) async -> UIImage? {
+    func run(_ url: URL, _ work: @escaping @Sendable () async -> PlatformImage?) async -> PlatformImage? {
         if let existing = tasks[url] { return await existing.value }
         let task = Task { await work() }
         tasks[url] = task
@@ -78,7 +87,7 @@ struct ArtworkImage<Placeholder: View>: View {
 
     private struct LoadedImage: Equatable {
         let url: URL
-        let image: UIImage
+        let image: PlatformImage
     }
 
     var body: some View {
@@ -88,7 +97,7 @@ struct ArtworkImage<Placeholder: View>: View {
                 placeholder()
             }
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
                     .transition(.opacity)
@@ -101,7 +110,7 @@ struct ArtworkImage<Placeholder: View>: View {
         }
     }
 
-    private var currentImage: UIImage? {
+    private var currentImage: PlatformImage? {
         guard let url else { return nil }
         if let loaded, loaded.url == url { return loaded.image }
         return ArtworkPipeline.shared.cached(url)
@@ -195,7 +204,7 @@ extension View {
     /// edge on earlier systems.
     @ViewBuilder
     func liquidGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(tvOS 26.0, *) {
+        if #available(tvOS 26.0, macOS 26.0, *) {
             self.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
         } else {
             self

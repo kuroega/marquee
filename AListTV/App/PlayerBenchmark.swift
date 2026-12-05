@@ -2,7 +2,11 @@
 import Darwin
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// A DEBUG-only harness that plays the same streams on VLC and mpv and
 /// measures them the same way, started with
@@ -24,15 +28,15 @@ enum PlayerBenchmark {
 protocol PlayerBenchmarkProbe: PlayerControlling {
     var benchmarkMediaTime: TimeInterval? { get }
     var benchmarkDroppedFrames: Int64 { get }
-    var benchmarkVideoView: UIView { get }
+    var benchmarkVideoView: PlatformView { get }
 }
 
 extension VLCPlayerControllerAdapter: PlayerBenchmarkProbe {
-    var benchmarkVideoView: UIView { videoView }
+    var benchmarkVideoView: PlatformView { videoView }
 }
 
 extension MPVPlayerControllerAdapter: PlayerBenchmarkProbe {
-    var benchmarkVideoView: UIView { videoView }
+    var benchmarkVideoView: PlatformView { videoView }
 }
 
 struct PlayerBenchmarkPlan: Decodable {
@@ -57,7 +61,7 @@ struct PlayerBenchmarkPlan: Decodable {
 @MainActor
 final class PlayerBenchmarkRunner: ObservableObject {
     @Published private(set) var status = "Loading plan…"
-    @Published private(set) var videoView: UIView?
+    @Published private(set) var videoView: PlatformView?
 
     private let control: URL
     private var adapter: (any PlayerBenchmarkProbe)?
@@ -247,7 +251,7 @@ struct PlayerBenchmarkView: View {
         ZStack(alignment: .bottomLeading) {
             Color.black
             if let videoView = runner.videoView {
-                BenchmarkVideoRepresentable(view: videoView)
+                HostedPlatformView(view: videoView)
                     .id(ObjectIdentifier(videoView))
             }
             Text(runner.status)
@@ -262,9 +266,4 @@ struct PlayerBenchmarkView: View {
     }
 }
 
-private struct BenchmarkVideoRepresentable: UIViewRepresentable {
-    let view: UIView
-    func makeUIView(context: Context) -> UIView { view }
-    func updateUIView(_ uiView: UIView, context: Context) {}
-}
 #endif

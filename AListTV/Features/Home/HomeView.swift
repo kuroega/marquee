@@ -81,7 +81,9 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $galleryNavigator.path) {
             home
+#if !os(macOS)
                 .toolbar(.hidden, for: .navigationBar)
+#endif
                 .navigationDestination(for: GalleryRoute.self, destination: galleryDestination)
         }
         .modifier(GalleryMatchPresentation(presenter: gallery.matchPresenter, viewModel: gallery))

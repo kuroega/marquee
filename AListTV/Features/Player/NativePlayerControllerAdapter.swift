@@ -1,7 +1,11 @@
 import AVFoundation
 import AVKit
 import Combine
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import VideoToolbox
 
 /// AVPlayer-backed controller: the default for streams that need Apple's
@@ -48,7 +52,9 @@ final class NativePlayerControllerAdapter: NSObject, ObservableObject, PlayerCon
 
         videoView.playerLayer.player = player
         videoView.playerLayer.videoGravity = .resizeAspect
+#if !os(macOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+#endif
 
         playerObservations = [
             player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
@@ -133,12 +139,14 @@ final class NativePlayerControllerAdapter: NSObject, ObservableObject, PlayerCon
         switch item.status {
         case .readyToPlay:
             refreshTiming()
+#if !os(macOS)
             let asset = item.asset
             Task { [weak self] in
                 let criteria = try? await asset.load(.preferredDisplayCriteria)
                 guard let self, self.player.currentItem === item else { return }
                 self.videoView.displayCriteria = criteria
             }
+#endif
             if let target = pendingSeekSeconds {
                 pendingSeekSeconds = nil
                 Task { await seek(to: target) }
@@ -237,6 +245,7 @@ final class NativePlayerControllerAdapter: NSObject, ObservableObject, PlayerCon
 }
 
 /// UIView whose backing layer renders the player, so it resizes with layout.
+#if canImport(UIKit)
 final class PlayerLayerView: UIView {
     override static var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
@@ -261,3 +270,21 @@ final class PlayerLayerView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
+#else
+final class PlayerLayerView: NSView {
+    let playerLayer = AVPlayerLayer()
+
+    /// Display criteria only switch the display mode on tvOS.
+    var displayCriteria: AnyObject?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        playerLayer.backgroundColor = NSColor.black.cgColor
+        wantsLayer = true
+    }
+
+    override func makeBackingLayer() -> CALayer { playerLayer }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+#endif

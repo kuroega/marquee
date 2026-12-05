@@ -49,7 +49,9 @@ struct GalleryDetailView: View {
         }
         .background(Theme.canvas)
         .ignoresSafeArea()
+#if !os(macOS)
         .toolbar(.hidden, for: .navigationBar)
+#endif
         .defaultFocus($focus, .play)
         .task(id: title) { await load() }
         .onChange(of: focus) { _, value in
@@ -636,7 +638,7 @@ private struct EpisodeCardLabel: View {
             }
             .frame(width: width, height: width * 9 / 16)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .hoverEffect(.highlight)
+            .highlightHoverEffect()
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(episode.episode). \(name)")
