@@ -40,6 +40,8 @@ All checksums match MPVKit's `Package.swift` at that tag.
   3. Add the folder to the override workspace next to `VLCKit`.
 - To check a build is LGPL, run `strings` on `Frameworks/Libavutil.framework/Libavutil` in the built app. It must say "LGPL version 3 or later".
 - **Keep MPVKit linked before VLCKit** (its entries come first in the app target's *Frameworks* phase and package products). VLCKit exports its own FFmpeg, libplacebo, libass and FreeType symbols. If VLCKit comes first, libmpv binds to those copies, and mpv shows a solid purple frame with libplacebo `max_tex_2d_dim` errors. To check, run `nm -m <app>/AListTV.debug.dylib | grep '(from VLCKit)'`. It should list only `VLC*` classes and `clock_gettime`.
+- The macOS build (`MarqueeMac` scheme) also needs `Libluajit` (MPVKit's `_MPVKit` links it on macOS only), 29 xcframeworks in total. On macOS the MPVKit slices are static archives linked into the app binary, so check the LGPL string with `grep -a 'LGPL version 3 or later'` on `Contents/MacOS/Marquee.debug.dylib`, not on the stub `Frameworks/Libavutil.framework`.
+- `~/Developer/SDK/MacOverride/Marquee.xcworkspace` is a ready override workspace with both packages (`MPVKit/` with the 29 xcframeworks, `VLCKit/`). It builds both `MarqueeMac` and `AListTV`.
 - The VideoToolbox hwaccel fails in the tvOS Simulator (`Failed setup for format videotoolbox_vld`), so mpv decodes in software there.
 
 ## Player Benchmark

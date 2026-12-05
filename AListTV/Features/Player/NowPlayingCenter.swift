@@ -1,6 +1,10 @@
 import AVFoundation
 import MediaPlayer
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// What the system Now Playing card shows for the current file.
 struct NowPlayingMetadata: Equatable, Sendable {
@@ -133,9 +137,11 @@ final class NowPlayingCenter {
 
     /// The remote card only appears for an app that owns playback audio.
     private func activateAudioSession() {
+#if !os(macOS)
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback)
         try? session.setActive(true)
+#endif
     }
 
     private func registerCommands() {

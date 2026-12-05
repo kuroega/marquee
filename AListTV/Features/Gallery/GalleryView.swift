@@ -494,7 +494,7 @@ struct PosterCardLabel: View {
                 .overlay(alignment: .topTrailing) { cornerMark }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .hoverEffect(.highlight)
+            .highlightHoverEffect()
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(info.title)
@@ -607,7 +607,7 @@ struct PlayCardLabel: View {
             }
             .frame(width: width, height: width * 9 / 16)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .hoverEffect(.highlight)
+            .highlightHoverEffect()
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(info?.title ?? "")
@@ -680,7 +680,7 @@ struct GenreTileLabel: View {
         .frame(width: 400, height: 225)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 1))
-        .hoverEffect(.highlight)
+        .highlightHoverEffect()
         .animation(Theme.focusSpring, value: isFocused)
         .onChange(of: isFocused) { _, focused in if focused { onFocus() } }
         .accessibilityElement(children: .ignore)
@@ -705,7 +705,7 @@ struct SeeAllCardLabel: View {
         }
         .frame(width: width, height: width * 1.5)
         .liquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .hoverEffect(.highlight)
+        .highlightHoverEffect()
     }
 }
 

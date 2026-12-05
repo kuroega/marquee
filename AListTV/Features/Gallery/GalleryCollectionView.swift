@@ -52,7 +52,9 @@ struct GalleryCollectionView: View {
             .scrollClipDisabled()
         }
         .ignoresSafeArea()
+#if !os(macOS)
         .toolbar(.hidden, for: .navigationBar)
+#endif
     }
 
     private var eyebrow: String {

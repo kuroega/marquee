@@ -2,12 +2,20 @@ import CoreText
 import Combine
 import Foundation
 import OSLog
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 import VLCKit
 
 @MainActor
 final class VLCPlayerControllerAdapter: NSObject, ObservableObject, PlayerControlling, VLCMediaPlayerDelegate {
+#if canImport(UIKit)
     let videoView = UIView()
+#else
+    let videoView = NSView.blackLayerBacked()
+#endif
     let events: AsyncStream<PlayerEvent>
 
     @Published private(set) var currentTime: TimeInterval = 0

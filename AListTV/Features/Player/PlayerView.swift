@@ -1,6 +1,10 @@
 import Charts
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 struct PlayerView: View {
     @ObservedObject var coordinator: PlayerCoordinator
@@ -35,10 +39,9 @@ struct PlayerView: View {
     }
 }
 
-struct VLCPlayerRepresentable: UIViewRepresentable {
+struct VLCPlayerRepresentable: View {
     let adapter: VLCPlayerControllerAdapter
-    func makeUIView(context: Context) -> UIView { adapter.videoView }
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    var body: some View { HostedPlatformView(view: adapter.videoView) }
 }
 
 struct VLCPlayerContainerView: View {
@@ -77,10 +80,9 @@ struct VLCPlayerContainerView: View {
     }
 }
 
-struct NativePlayerRepresentable: UIViewRepresentable {
+struct NativePlayerRepresentable: View {
     let adapter: NativePlayerControllerAdapter
-    func makeUIView(context: Context) -> UIView { adapter.videoView }
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    var body: some View { HostedPlatformView(view: adapter.videoView) }
 }
 
 struct NativePlayerContainerView: View {
@@ -119,10 +121,9 @@ struct NativePlayerContainerView: View {
     }
 }
 
-struct MPVPlayerRepresentable: UIViewRepresentable {
+struct MPVPlayerRepresentable: View {
     let adapter: MPVPlayerControllerAdapter
-    func makeUIView(context: Context) -> UIView { adapter.videoView }
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    var body: some View { HostedPlatformView(view: adapter.videoView) }
 }
 
 struct MPVPlayerContainerView: View {
@@ -1857,6 +1858,88 @@ private struct DiagnosticsLineChart: View {
     }
 }
 
+#if os(macOS)
+/// The Mac stand-in for the Siri Remote: Esc is Menu, Return is Select, Space is
+/// Play/Pause and the arrow keys are the directional pad.
+private struct MenuKeyCommandCapture: NSViewRepresentable {
+    let onMenu: () -> Void
+    let onDirectional: (MoveCommandDirection) -> Void
+    let onSelect: () -> Void
+    let onPlayPause: () -> Void
+    let onPanChanged: (CGPoint) -> Void
+    let onPanEnded: (CGPoint) -> Void
+    let interceptsDirectional: Bool
+    let interceptsSelect: Bool
+    let interceptsPlayPause: Bool
+
+    func makeNSView(context: Context) -> KeyMonitorView {
+        let view = KeyMonitorView()
+        view.capture = self
+        return view
+    }
+
+    func updateNSView(_ view: KeyMonitorView, context: Context) {
+        view.capture = self
+    }
+
+    static func dismantleNSView(_ view: KeyMonitorView, coordinator: ()) {
+        view.stopMonitoring()
+    }
+
+    final class KeyMonitorView: NSView {
+        var capture: MenuKeyCommandCapture?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { stopMonitoring() } else { startMonitoring() }
+        }
+
+        private func startMonitoring() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.window === self.window, let capture = self.capture else { return event }
+                return capture.handle(event) ? nil : event
+            }
+        }
+
+        func stopMonitoring() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
+
+    /// Returns true when the key was consumed.
+    private func handle(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        switch event.keyCode {
+        case 53: // Escape
+            onMenu()
+            return true
+        case 36, 76: // Return, keypad Enter
+            guard interceptsSelect else { return false }
+            onSelect()
+            return true
+        case 49: // Space
+            guard interceptsPlayPause else { return false }
+            onPlayPause()
+            return true
+        case 123, 124, 125, 126:
+            guard interceptsDirectional else { return false }
+            let direction: MoveCommandDirection = switch event.keyCode {
+            case 123: .left
+            case 124: .right
+            case 125: .down
+            default: .up
+            }
+            onDirectional(direction)
+            return true
+        default:
+            return false
+        }
+    }
+}
+#else
 private struct MenuKeyCommandCapture: UIViewControllerRepresentable {
     let onMenu: () -> Void
     let onDirectional: (MoveCommandDirection) -> Void
@@ -2007,7 +2090,7 @@ private final class MenuKeyCommandController: UIViewController {
         }
     }
 }
-
+#endif
 
 /// The Cover Flow shelf draws its own focus treatment, so its button wrapper
 /// adds none of the system lift or highlight.
