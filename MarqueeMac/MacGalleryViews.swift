@@ -419,10 +419,24 @@ struct MacTitleMenu: View {
             Button("Show in Browse") { actions.reveal(file.object) }
         }
         if gallery.hasMetadata {
+            Button("Fix Match…") { gallery.fixMatch(for: title) }
             Button("Refresh Metadata") { gallery.refreshMetadata(for: title) }
         }
+        // Excluded videos leave the shelves and are no longer looked up on TMDB.
+        let excludable = paths.filter(gallery.canExclude)
+        if !excludable.isEmpty || gallery.excludableFolder(for: title) != nil {
+            Divider()
+        }
+        if let path, excludable.count > 1, excludable.contains(path) {
+            Button("Exclude This Video", role: .destructive) { gallery.exclude([path]) }
+        }
+        if !excludable.isEmpty {
+            Button(excludable.count == 1 ? "Exclude Video from Library" : "Exclude \(excludable.count) Videos from Library", role: .destructive) {
+                gallery.exclude(excludable)
+            }
+        }
         if let folder = gallery.excludableFolder(for: title) {
-            Button("Hide Folder from Library", role: .destructive) { gallery.exclude([folder]) }
+            Button("Exclude Folder “\(folder.split(separator: "/").last ?? "")”", role: .destructive) { gallery.exclude([folder]) }
         }
     }
 

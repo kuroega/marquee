@@ -78,14 +78,18 @@ private struct MacLibrarySettings: View {
             }
 
             if !gallery.excluded.isEmpty {
-                Section("Hidden Folders") {
+                Section {
                     ForEach(gallery.excluded, id: \.self) { path in
                         HStack {
                             Text(path).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Button("Show") { gallery.include(path) }
+                            Button("Include") { gallery.include(path) }
                         }
                     }
+                } header: {
+                    Text("Excluded")
+                } footer: {
+                    Text("Excluded folders and videos stay off the shelves and aren’t looked up on TMDB.")
                 }
             }
 

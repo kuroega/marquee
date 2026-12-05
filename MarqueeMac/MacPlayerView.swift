@@ -100,6 +100,11 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
             focused = true
             coordinator.loadSiblingMedia()
             scheduleHide()
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-mac-fullscreen") {
+                Task { try? await Task.sleep(for: .seconds(2)); toggleFullScreen() }
+            }
+#endif
         }
         .onDisappear {
             hideTask?.cancel()
@@ -115,10 +120,10 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
         }
         .onChange(of: controlsVisible) { _, visible in setTrafficLightsHidden(!visible) }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
-            if note.object as? NSWindow === window { isFullScreen = true }
+            if note.object as? NSWindow === (hostWindow) { isFullScreen = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { note in
-            if note.object as? NSWindow === window { isFullScreen = false }
+            if note.object as? NSWindow === (hostWindow) { isFullScreen = false }
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
     }
@@ -367,7 +372,7 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             HStack {
-                Button("Close") { window?.performClose(nil) }
+                Button("Close") { hostWindow?.performClose(nil) }
                 Button("Try Again", action: coordinator.retryPlayback)
                     .keyboardShortcut(.defaultAction)
             }
@@ -424,8 +429,15 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
         Task { await coordinator.selectSubtitle(selection) }
     }
 
+    /// The player window: the reader's report, else the video view's own.
+    private var hostWindow: NSWindow? { window ?? videoView.window }
+
     private func toggleFullScreen() {
-        window?.toggleFullScreen(nil)
+        // The video view is always in the player window, even before the
+        // reader reports it.
+        guard let target = hostWindow else { return }
+        target.collectionBehavior.insert(.fullScreenPrimary)
+        target.toggleFullScreen(nil)
     }
 
     private func revealControls() {
@@ -446,7 +458,7 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
     }
 
     private func setTrafficLightsHidden(_ hidden: Bool) {
-        guard let window, !isFullScreen else { return }
+        guard let window = hostWindow, !isFullScreen else { return }
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             window.standardWindowButton(button)?.animator().alphaValue = hidden ? 0 : 1
         }
@@ -592,19 +604,27 @@ private struct MacPlayerButtonStyle: ButtonStyle {
     }
 }
 
-/// Hands the hosting NSWindow to SwiftUI.
+/// Hands the hosting NSWindow to SwiftUI once the view is actually in it
+/// (at creation it isn't yet), and again if it moves to another window.
 struct MacWindowReader: NSViewRepresentable {
     @Binding var window: NSWindow?
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { window = view.window }
+    func makeNSView(context: Context) -> ReportingView {
+        let view = ReportingView()
+        view.onWindowChange = { newWindow in
+            DispatchQueue.main.async { window = newWindow }
+        }
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        if view.window !== window {
-            DispatchQueue.main.async { window = view.window }
+    func updateNSView(_ view: ReportingView, context: Context) {}
+
+    final class ReportingView: NSView {
+        var onWindowChange: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindowChange?(window)
         }
     }
 }

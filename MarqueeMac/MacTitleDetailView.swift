@@ -345,6 +345,9 @@ struct MacFileRow: View {
             }
             Divider()
             Button("Show in Browse") { actions.reveal(file.object) }
+            if gallery.canExclude(file.path) {
+                Button("Exclude from Library", role: .destructive) { gallery.exclude([file.path]) }
+            }
         }
     }
 }
