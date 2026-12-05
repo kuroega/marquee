@@ -92,10 +92,12 @@ final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
             ("pause", "yes"),
             ("input-default-bindings", "no"),
             ("input-vo-keyboard", "no"),
-            // Comparable to VLC's 3 s network cache, with room to read ahead.
+            // About 30 s ahead at 8 Mbit/s. In the Simulator benchmark a
+            // 150 MiB cache seeked no faster but cost ~100 MB more memory
+            // and refilled ~150 MB after every start and seek.
             ("cache", "yes"),
-            ("demuxer-max-bytes", "150MiB"),
-            ("demuxer-max-back-bytes", "50MiB"),
+            ("demuxer-max-bytes", "32MiB"),
+            ("demuxer-max-back-bytes", "8MiB"),
             ("network-timeout", "20"),
             ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=10"),
             ("embeddedfonts", "yes"),

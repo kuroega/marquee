@@ -5,7 +5,7 @@ set -uo pipefail
 : "${BENCH_DIR:?}" "${SIM:?simulator UDID}" "${APP:?built AListTV.app}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPEATS=${1:-2}
-VARIANTS=${2:-vlc,mpv,mpv-lean}
+VARIANTS=${2:-vlc,mpv,mpv-150}
 FILES=h264-faststart.mp4,h264-moov-end.mp4,h264.mkv,hevc-ac3.mkv,hevc.mp4
 xcrun simctl install "$SIM" "$APP"
 for profile in "lan 0 0" "wifi 40 20" "constrained 15 60"; do

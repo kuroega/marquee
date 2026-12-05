@@ -37,8 +37,8 @@ for r in range(repeats):
         for engine in order:
             variant = engine
             options = None
-            if engine == "mpv-lean":
-                engine, options = "mpv", {"demuxer-max-bytes": "32MiB", "demuxer-max-back-bytes": "8MiB"}
+            if engine == "mpv-150":
+                engine, options = "mpv", {"demuxer-max-bytes": "150MiB", "demuxer-max-back-bytes": "50MiB"}
             runs.append({
                 "name": name, "engine": engine, "variant": variant, "mpvOptions": options, "url": url,
                 # forward far, forward near, backward, near the end

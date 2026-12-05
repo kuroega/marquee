@@ -21,12 +21,12 @@ scripts/player-benchmark/make-media.sh "$BENCH_DIR/media"   # 6-min 1080p24 MP4/
 scripts/player-benchmark/setup-alist.sh                     # builds alist/, starts AList + proxy
 # Build the app for the Simulator through the VLCKit/MPVKit override workspace (see AGENTS.md), then:
 SIM=<tvOS simulator UDID> APP=<DerivedData>/Build/Products/Debug-appletvsimulator/AListTV.app \
-  scripts/player-benchmark/run-all.sh 2 vlc,mpv,mpv-lean
+  scripts/player-benchmark/run-all.sh 2 vlc,mpv,mpv-150
 ```
 
 `run-all.sh` runs three network profiles: `lan` (unthrottled loopback), `wifi` (40 Mbit/s, 20 ms) and `constrained` (15 Mbit/s, 60 ms). It writes `results-<profile>.jsonl` and `summary.md` to `$BENCH_DIR`.
 
-`mpv-lean` is the mpv adapter with a 32 MiB/8 MiB demuxer cache instead of the shipped 150 MiB/50 MiB, to separate cache policy from the engine.
+`mpv-150` is the mpv adapter with a 150 MiB/50 MiB demuxer cache instead of the shipped 32 MiB/8 MiB, to separate cache policy from the engine.
 
 ## Caveats
 
