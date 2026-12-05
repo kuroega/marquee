@@ -46,6 +46,109 @@ final class PlayerCoordinatorTests: XCTestCase {
         XCTAssertEqual(vlc.replacedURLs.map(\.absoluteString), ["https://alist.example/playback/s/index.m3u8"])
     }
 
+    func testEngineChoiceReloadsCurrentFileAtItsPositionAndIsKeptPerFile() async throws {
+        // The fake hands out details in call order: play, switch, play, play, switch.
+        let a = detail(url: "https://media.example/a.mkv", path: "/a.mkv")
+        let api = PlayerFakeAPI(details: [a, a, detail(url: "https://media.example/b.mkv", path: "/b.mkv"), a, a])
+        let vlc = PlayerFakeController()
+        let mpv = PlayerFakeController()
+        let engineStore = PlaybackEngineStore(defaults: progressStoreDefaults())
+        let coordinator = makeCoordinator(api: api, player: vlc, mpvPlayer: mpv, engineStore: engineStore)
+        XCTAssertEqual(coordinator.availableEngines, [.vlc, .mpv])
+
+        await coordinator.play(object: object("/a.mkv"))
+        XCTAssertEqual(coordinator.activeEngine, .vlc)
+        vlc.currentTime = 321
+        coordinator.selectEngine(.mpv)
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertTrue(coordinator.controller === mpv)
+        XCTAssertEqual(coordinator.activeEngine, .mpv)
+        XCTAssertEqual(coordinator.engineOverride, .mpv)
+        XCTAssertEqual(vlc.stopCount, 1)
+        XCTAssertEqual(mpv.replacedURLs.map(\.absoluteString), ["https://media.example/a.mkv"])
+        XCTAssertEqual(mpv.seekValues, [321])
+        XCTAssertEqual(coordinator.state, .playing)
+
+        await coordinator.play(object: object("/b.mkv"))
+        XCTAssertTrue(coordinator.controller === vlc, "the choice belongs to /a.mkv only")
+        XCTAssertNil(coordinator.engineOverride)
+
+        await coordinator.play(object: object("/a.mkv"))
+        XCTAssertTrue(coordinator.controller === mpv, "the choice is remembered")
+        XCTAssertEqual(engineStore.engine(for: PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/a.mkv")), .mpv)
+
+        coordinator.selectEngine(nil)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(coordinator.controller === vlc, "automatic plays a plain file on VLC")
+        XCTAssertNil(engineStore.engine(for: PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/a.mkv")))
+    }
+
+    func testFileSentToNativePlayerUsesItsRawURLAndDolbyVisionDefaultsToNative() async throws {
+        let plain = detail(url: "https://media.example/plain.mp4", path: "/plain.mp4")
+        let api = PlayerFakeAPI(details: [dolbyVisionDetail(), dolbyVisionDetail(), plain, plain])
+        let vlc = PlayerFakeController()
+        let native = PlayerFakeController()
+        let mpv = PlayerFakeController()
+        let coordinator = makeCoordinator(api: api, player: vlc, dolbyVisionPlayer: native, mpvPlayer: mpv)
+        XCTAssertEqual(coordinator.availableEngines, [.vlc, .mpv, .native])
+
+        await coordinator.play(object: object("/dv.mkv"))
+        XCTAssertEqual(coordinator.automaticEngine, .native)
+        coordinator.selectEngine(.mpv)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(mpv.replacedURLs.map(\.absoluteString), ["https://alist.example/playback/s/index.m3u8"])
+
+        await coordinator.play(object: object("/plain.mp4"))
+        XCTAssertEqual(coordinator.automaticEngine, .vlc)
+        coordinator.selectEngine(.native)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(coordinator.controller === native)
+        XCTAssertEqual(native.replacedURLs.last?.absoluteString, "https://media.example/plain.mp4")
+    }
+
+    func testEngineChoiceDuringResumePromptStartsAtTheSavedPosition() async throws {
+        let suite = "PlayerCoordinatorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let store = PlaybackProgressStore(defaults: defaults)
+        store.update(identity: PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/video.mp4"), position: 60, duration: 200)
+        let video = detail(url: "https://media.example/video", path: "/video.mp4")
+        let api = PlayerFakeAPI(details: [video, video])
+        let vlc = PlayerFakeController()
+        let mpv = PlayerFakeController()
+        let coordinator = makeCoordinator(api: api, player: vlc, store: store, resumeCountdownInterval: .seconds(30), mpvPlayer: mpv)
+
+        await coordinator.play(object: object("/video.mp4"))
+        XCTAssertNotNil(coordinator.resumePrompt)
+        coordinator.selectEngine(.mpv)
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertNil(coordinator.resumePrompt)
+        XCTAssertEqual(mpv.seekValues, [60])
+        XCTAssertEqual(mpv.playCount, 1)
+    }
+
+    func testEventsFromLazilyCreatedMPVPlayerAreHandled() async throws {
+        let a = detail(url: "https://media.example/a.mkv", path: "/a.mkv")
+        let api = PlayerFakeAPI(details: [a, a])
+        let vlc = PlayerFakeController()
+        let mpv = PlayerFakeController()
+        let engineStore = PlaybackEngineStore(defaults: progressStoreDefaults())
+        engineStore.save(.mpv, for: PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/a.mkv"))
+        let coordinator = makeCoordinator(api: api, player: vlc, mpvPlayer: mpv, engineStore: engineStore)
+
+        await coordinator.play(object: object("/a.mkv"))
+        XCTAssertTrue(coordinator.controller === mpv)
+        mpv.emit(.failed(message: "first"))
+        try await Task.sleep(for: .milliseconds(100))
+        mpv.emit(.failed(message: "second"))
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertEqual(mpv.replacedURLs.count, 2, "the first failure reloads once")
+        XCTAssertEqual(coordinator.state, .failed(message: "second"))
+    }
+
     func testIgnoresEventsFromInactivePlayer() async throws {
         let api = PlayerFakeAPI(details: [dolbyVisionDetail(), detail(url: "https://media.example/plain.mp4", path: "/plain.mp4")])
         let vlc = PlayerFakeController()
@@ -1034,7 +1137,9 @@ final class PlayerCoordinatorTests: XCTestCase {
         onPlaybackStarted: @escaping @MainActor (AListObject) -> Void = { _ in },
         subtitleDataLoader: @escaping @Sendable (URL) async throws -> Data = { url in try nativeSubtitleData(for: url) },
         resumeCountdownInterval: Duration = .seconds(1),
-        skipSegmentsStore: SkipSegmentsStore? = nil
+        skipSegmentsStore: SkipSegmentsStore? = nil,
+        mpvPlayer: PlayerFakeController? = nil,
+        engineStore: PlaybackEngineStore? = nil
     ) -> PlayerCoordinator {
         let progressStore: PlaybackProgressStore
         if let store {
@@ -1051,7 +1156,9 @@ final class PlayerCoordinatorTests: XCTestCase {
         return PlayerCoordinator(
             api: api,
             controller: player,
-            dolbyVisionController: dolbyVisionPlayer,
+            nativeController: dolbyVisionPlayer,
+            mpvControllerFactory: mpvPlayer.map { player in { player } },
+            engineStore: engineStore ?? PlaybackEngineStore(defaults: progressStoreDefaults()),
             progressStore: progressStore,
             subtitleAppearanceStore: SubtitleAppearanceStore(defaults: progressStoreDefaults()),
             playbackSettingsStore: PlaybackSettingsStore(defaults: settingsDefaults),

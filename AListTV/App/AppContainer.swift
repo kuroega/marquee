@@ -22,7 +22,8 @@ final class AppContainer: ObservableObject {
     let appStorage: UserDefaults
 
     private let controllerFactory: @MainActor () -> any PlayerControlling
-    private let dolbyVisionControllerFactory: @MainActor () -> (any PlayerControlling)?
+    private let nativeControllerFactory: @MainActor () -> (any PlayerControlling)?
+    private let mpvControllerFactory: (@MainActor () -> any PlayerControlling)?
     private let subtitleDataLoader: @Sendable (URL) async throws -> Data
     private let subtitleAppearanceStore: SubtitleAppearanceStore
     private let playbackProgressStore: PlaybackProgressStore
@@ -41,10 +42,9 @@ final class AppContainer: ObservableObject {
         let subtitleAppearanceStore: SubtitleAppearanceStore
         let clientFactory: AListClientFactory
         let controllerFactory: @MainActor () -> any PlayerControlling
-        // Real servers only: fixtures never offer a Dolby Vision stream.
-        var dolbyVisionControllerFactory: @MainActor () -> (any PlayerControlling)? = {
-            NativePlayerControllerAdapter.isSupported ? NativePlayerControllerAdapter() : nil
-        }
+        // Real servers only: fixtures play on the fixture controller alone.
+        var nativeControllerFactory: @MainActor () -> (any PlayerControlling)? = { NativePlayerControllerAdapter() }
+        var mpvControllerFactory: (@MainActor () -> any PlayerControlling)? = { MPVPlayerControllerAdapter() }
         let subtitleDataLoader: @Sendable (URL) async throws -> Data
         let playbackProgressStore: PlaybackProgressStore
         let playbackSettingsStore: PlaybackSettingsStore
@@ -69,7 +69,8 @@ final class AppContainer: ObservableObject {
             appStorage = defaults
             clientFactory = { _, _ in fixtureAPI }
             controllerFactory = { FixturePlayerController(autoCompletesPlayback: arguments.contains("ui-testing-autoplay")) }
-            dolbyVisionControllerFactory = { nil }
+            nativeControllerFactory = { nil }
+            mpvControllerFactory = nil
             subtitleDataLoader = FixtureSubtitleDataLoader.load
             // UI tests stay offline and never reuse a real library index.
             tmdbAPIKey = nil
@@ -115,7 +116,8 @@ final class AppContainer: ObservableObject {
 #endif
 
         self.controllerFactory = controllerFactory
-        self.dolbyVisionControllerFactory = dolbyVisionControllerFactory
+        self.nativeControllerFactory = nativeControllerFactory
+        self.mpvControllerFactory = mpvControllerFactory
         self.subtitleDataLoader = subtitleDataLoader
         self.subtitleAppearanceStore = subtitleAppearanceStore
         self.playbackProgressStore = playbackProgressStore
@@ -169,6 +171,26 @@ final class AppContainer: ObservableObject {
     }
 
     /// Handles a Top Shelf card's Play (resume now) or select (show the title).
+#if DEBUG
+    /// DEBUG launch actions for checking playback in the Simulator, whose
+    /// Zhuyin keyboard makes typing a password impractical:
+    /// `-debug-sign-in` signs in with `MARQUEE_DEBUG_SERVER`,
+    /// `MARQUEE_DEBUG_USERNAME` and `MARQUEE_DEBUG_PASSWORD` (a local test
+    /// server's account), and `-debug-play <path>` opens that file.
+    func runDebugLaunchActions(arguments: [String] = ProcessInfo.processInfo.arguments, environment: [String: String] = ProcessInfo.processInfo.environment) async {
+        if arguments.contains("-debug-sign-in"), route == .connection,
+           let server = environment["MARQUEE_DEBUG_SERVER"], let username = environment["MARQUEE_DEBUG_USERNAME"],
+           let password = environment["MARQUEE_DEBUG_PASSWORD"] {
+            await submit(serverURL: server, username: username, password: password)
+        }
+        if let index = arguments.firstIndex(of: "-debug-play"), arguments.indices.contains(index + 1), let player = playerCoordinator {
+            let path = arguments[index + 1]
+            let object = AListObject(virtualPath: path, name: (path as NSString).lastPathComponent, size: 0, isDirectory: false, type: AListFileType.video.rawValue)
+            await player.play(object: object)
+        }
+    }
+#endif
+
     func open(_ url: URL) {
         guard let link = TopShelfLink(url: url) else { return }
         pendingLink = link
@@ -205,7 +227,10 @@ final class AppContainer: ObservableObject {
         let player = PlayerCoordinator(
             api: api,
             controller: controllerFactory(),
-            dolbyVisionController: dolbyVisionControllerFactory(),
+            nativeController: nativeControllerFactory(),
+            nativePlaysDolbyVision: NativePlayerControllerAdapter.isSupported,
+            mpvControllerFactory: mpvControllerFactory,
+            engineStore: PlaybackEngineStore(defaults: appStorage),
             progressStore: playbackProgressStore,
             subtitleAppearanceStore: subtitleAppearanceStore,
             playbackSettingsStore: playbackSettingsStore,

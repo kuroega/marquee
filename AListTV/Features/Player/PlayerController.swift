@@ -54,15 +54,29 @@ enum SubtitleSelection: Equatable, Sendable {
     case external(fileID: String)
 }
 
-/// The player rendering the current file, shown in Stats for Nerds.
-enum PlaybackEngine: Equatable, Sendable {
+/// The player rendering the current file, shown in Stats for Nerds and
+/// offered per video in the player's engine menu.
+enum PlaybackEngine: String, Codable, CaseIterable, Equatable, Sendable, Identifiable {
     case vlc
+    case mpv
     case native
+
+    var id: String { rawValue }
 
     var title: String {
         switch self {
         case .vlc: "VLC (VLCKit)"
-        case .native: "Apple AVPlayer (Dolby Vision)"
+        case .mpv: "mpv (MPVKit)"
+        case .native: "Apple AVPlayer"
+        }
+    }
+
+    /// The short name used in the engine menu.
+    var shortTitle: String {
+        switch self {
+        case .vlc: "VLC"
+        case .mpv: "mpv"
+        case .native: "AVPlayer"
         }
     }
 }

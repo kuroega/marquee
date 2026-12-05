@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		100000000000000000000090 /* VLCKit in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000092 /* VLCKit */; };
+		100000000000000000000093 /* MPVKit in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000095 /* MPVKit */; };
 		1000000000000000000000A0 /* AListTVTopShelf.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 100000000000000000000024 /* AListTVTopShelf.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -90,6 +91,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				100000000000000000000093 /* MPVKit in Frameworks */,
 				100000000000000000000090 /* VLCKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -165,6 +167,7 @@
 			);
 			name = AListTV;
 			packageProductDependencies = (
+				100000000000000000000095 /* MPVKit */,
 				100000000000000000000092 /* VLCKit */,
 			);
 			productName = AListTV;
@@ -277,6 +280,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				100000000000000000000091 /* XCRemoteSwiftPackageReference "VLCKit" */,
+				100000000000000000000094 /* XCRemoteSwiftPackageReference "MPVKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 100000000000000000000003 /* Products */;
@@ -715,6 +719,14 @@
 				version = "4.0.0-a22";
 			};
 		};
+		100000000000000000000094 /* XCRemoteSwiftPackageReference "MPVKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mpvkit/MPVKit.git";
+			requirement = {
+				kind = exactVersion;
+				version = "1.1.0-n9.0.2";
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -722,6 +734,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 100000000000000000000091 /* XCRemoteSwiftPackageReference "VLCKit" */;
 			productName = VLCKit;
+		};
+		100000000000000000000095 /* MPVKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 100000000000000000000094 /* XCRemoteSwiftPackageReference "MPVKit" */;
+			productName = MPVKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

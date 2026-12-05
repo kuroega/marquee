@@ -215,6 +215,19 @@ final class VLCPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
         }
     }
 
+#if DEBUG
+    /// The playback clock read straight from libvlc, for the benchmark.
+    var benchmarkMediaTime: TimeInterval? {
+        guard mediaPlayer.media != nil, mediaPlayer.state == .playing || mediaPlayer.state == .paused else { return nil }
+        return TimeInterval(mediaPlayer.time.intValue) / 1_000
+    }
+
+    var benchmarkDroppedFrames: Int64 {
+        guard let statistics = mediaPlayer.media?.statistics else { return 0 }
+        return Int64(statistics.latePictures) + Int64(statistics.lostPictures)
+    }
+#endif
+
     nonisolated func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
         Task { @MainActor [weak self] in self?.handleStateChange(newState) }
     }

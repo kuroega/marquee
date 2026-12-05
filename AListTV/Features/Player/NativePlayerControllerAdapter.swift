@@ -4,8 +4,8 @@ import Combine
 import UIKit
 import VideoToolbox
 
-/// AVPlayer-backed controller for streams that need Apple's Dolby Vision
-/// pipeline. Profile 5 video is only correct once its RPU metadata is applied,
+/// AVPlayer-backed controller: the default for streams that need Apple's
+/// Dolby Vision pipeline, and any file the viewer sends to it. Profile 5 video is only correct once its RPU metadata is applied,
 /// which VLC does not do; AVPlayer applies it in hardware and switches the TV
 /// into Dolby Vision (or tone-maps for HDR10/SDR displays).
 @MainActor
@@ -206,10 +206,20 @@ final class NativePlayerControllerAdapter: NSObject, ObservableObject, PlayerCon
             playedAudioBuffers: 0, lostAudioBuffers: 0,
             videoResolution: size == .zero ? nil : "\(Int(size.width))×\(Int(size.height))",
             videoFrameRate: frameRate.map(Double.init).flatMap { $0 > 0 ? $0 : nil },
-            videoCodec: "Dolby Vision",
-            audioTitle: nil, audioLanguageCode: nil, audioCodec: "AAC",
+            videoCodec: Self.codecName(of: item, mediaType: .video),
+            audioTitle: nil, audioLanguageCode: nil, audioCodec: Self.codecName(of: item, mediaType: .audio),
             subtitleTitle: nil, subtitleLanguageCode: nil, subtitleCodec: nil
         )
+    }
+
+    /// The track's four-character code, e.g. `dvh1`, `hvc1`, `avc1`, `ac-3`.
+    private static func codecName(of item: AVPlayerItem?, mediaType: AVMediaType) -> String? {
+        guard let track = item?.tracks.first(where: { $0.assetTrack?.mediaType == mediaType })?.assetTrack,
+              let description = track.formatDescriptions.first else { return nil }
+        let code = CMFormatDescriptionGetMediaSubType(description as! CMFormatDescription)
+        let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
+        let text = String(bytes: bytes, encoding: .ascii)?.trimmingCharacters(in: .whitespaces)
+        return text?.isEmpty == false ? text : nil
     }
 
     private func stopObservingItem() {
