@@ -204,6 +204,7 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
                 Spacer()
                 audioMenu
                 subtitleMenu
+                skipSegmentsMenu
                 engineMenu
                 Button(action: toggleFullScreen) {
                     Image(systemName: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
@@ -284,6 +285,18 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
         }
         .fixedSize()
         .help("Subtitles")
+    }
+
+    private var skipSegmentsMenu: some View {
+        Menu {
+            MacSkipSegmentsMenuItems(coordinator: coordinator, currentTime: adapter.currentTime, duration: adapter.duration)
+        } label: {
+            Image(systemName: coordinator.skipSegments.isEnabled ? "forward.frame.fill" : "forward.frame")
+        }
+        .fixedSize()
+        .help("Skip Opening & Ending")
+        .accessibilityLabel("Skip Opening & Ending")
+        .accessibilityValue(coordinator.skipSegments.isEnabled ? "On" : "Off")
     }
 
     private var engineMenu: some View {
