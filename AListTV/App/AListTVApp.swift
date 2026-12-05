@@ -5,17 +5,9 @@ struct AListTVApp: App {
     @StateObject private var container = AppContainer()
 
     var body: some Scene {
-#if os(macOS)
-        WindowGroup {
-            TVCanvas { rootContent }
-        }
-        .defaultSize(width: 1280, height: 720)
-        .windowToolbarStyle(.unifiedCompact)
-#else
         WindowGroup {
             rootContent
         }
-#endif
     }
 
     @ViewBuilder private var rootContent: some View {
