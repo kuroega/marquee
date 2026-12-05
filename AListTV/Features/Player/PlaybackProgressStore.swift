@@ -108,8 +108,7 @@ struct PlaybackProgressStore {
             progress.removeAll { seen.contains($0.identity) }
             if progress.count != before { save(progress) }
         }
-        guard let data = try? encoder.encode(all) else { return }
-        defaults.set(data, forKey: Self.watchedDefaultsKey)
+        saveWatched(all)
     }
 
     /// Carries a file's resume point and watched mark over to its new path
@@ -129,9 +128,28 @@ struct PlaybackProgressStore {
             let record = watched.remove(at: index)
             watched.removeAll { $0.identity == new }
             watched.insert(WatchedRecord(identity: new, watchedAt: record.watchedAt), at: min(index, watched.count))
-            guard let data = try? encoder.encode(watched) else { return }
-            defaults.set(data, forKey: Self.watchedDefaultsKey)
+            saveWatched(watched)
         }
+    }
+
+    /// Replaces one account's resume points and watched marks with the given
+    /// ones, leaving other accounts' alone. iCloud sync writes what it merged
+    /// from other devices this way, in one write of each list.
+    func replaceHistory(
+        baseURL: String,
+        username: String,
+        progress: [PlaybackProgressRecord],
+        watched: [WatchedRecord]
+    ) {
+        let theirs = { (identity: PlaybackProgressIdentity) in identity.baseURL != baseURL || identity.username != username }
+        var allProgress = records().filter { theirs($0.identity) } + progress
+        allProgress.sort { $0.updatedAt > $1.updatedAt }
+        if allProgress.count > 500 { allProgress.removeSubrange(500...) }
+        if allProgress != records() { save(allProgress) }
+        var allWatched = watchedRecords().filter { theirs($0.identity) } + watched
+        allWatched.sort { $0.watchedAt > $1.watchedAt }
+        if allWatched.count > Self.watchedLimit { allWatched.removeSubrange(Self.watchedLimit...) }
+        if allWatched != watchedRecords() { saveWatched(allWatched) }
     }
 
     private func records() -> [PlaybackProgressRecord] {
@@ -145,5 +163,12 @@ struct PlaybackProgressStore {
     private func save(_ records: [PlaybackProgressRecord]) {
         guard let data = try? encoder.encode(records) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
+        WatchHistoryChange.post(defaults)
+    }
+
+    private func saveWatched(_ records: [WatchedRecord]) {
+        guard let data = try? encoder.encode(records) else { return }
+        defaults.set(data, forKey: Self.watchedDefaultsKey)
+        WatchHistoryChange.post(defaults)
     }
 }

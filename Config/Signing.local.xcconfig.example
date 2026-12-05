@@ -3,3 +3,8 @@
 
 DEVELOPMENT_TEAM = ABCDE12345
 MARQUEE_BUNDLE_ID_PREFIX = com.yourname.marquee
+
+// Turn on iCloud sync of watch history between the tvOS and Mac apps. Needs
+// the container iCloud.<prefix> and push enabled for both App IDs; Xcode's
+// automatic signing sets that up on the first build with your team.
+// MARQUEE_ICLOUD = YES
