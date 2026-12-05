@@ -34,6 +34,10 @@ private struct MacAccountSettings: View {
             if let connection = container.connectionViewModel.activeConnection {
                 LabeledContent("Server", value: connection.baseURL.absoluteString)
                 LabeledContent("Username", value: connection.username)
+                LabeledContent("iCloud Sync") {
+                    Text(container.watchHistorySync == nil ? "Off in this build" : "On")
+                }
+                .help("Resume points, watched marks, recent files and player choices sync with your Apple TV through iCloud. Library scans and TMDB matches stay on each device.")
                 HStack {
                     Spacer()
                     Button("Sign Out", role: .destructive, action: container.logout)

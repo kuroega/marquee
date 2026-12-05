@@ -82,6 +82,20 @@ struct RecentItemsStore {
         return save(all, returning: account)
     }
 
+    /// Every account's items, newest first.
+    func allItems() -> [RecentItem] {
+        records().sorted { $0.openedAt > $1.openedAt }
+    }
+
+    /// Replaces one account's history with the given items, leaving other
+    /// accounts' alone. iCloud sync writes what it merged this way.
+    func replaceItems(_ items: [RecentItem], account: RecentItemsAccount) {
+        let current = records()
+        let updated = trimmed(current.filter { $0.account != account } + items.filter { $0.account == account })
+        guard updated != current.sorted(by: { $0.openedAt > $1.openedAt }) else { return }
+        _ = save(updated, returning: account)
+    }
+
     /// Keeps only the newest `limit` entries per account.
     private func trimmed(_ all: [RecentItem]) -> [RecentItem] {
         var counts: [RecentItemsAccount: Int] = [:]
@@ -104,6 +118,7 @@ struct RecentItemsStore {
     private func save(_ all: [RecentItem], returning account: RecentItemsAccount) -> [RecentItem] {
         if let data = try? encoder.encode(all) {
             defaults.set(data, forKey: Self.defaultsKey)
+            WatchHistoryChange.post(defaults)
         }
         return all
             .filter { $0.account == account }

@@ -32,6 +32,9 @@ final class AppContainer: ObservableObject {
     private let tmdbAPIKey: String?
     private let galleryCacheDirectory: URL?
     private let topShelf: TopShelfWatchingStore?
+    /// Syncs watch history with the user's other devices; nil without iCloud.
+    let watchHistorySync: WatchHistorySync?
+    private let cloudTransport: CloudWatchHistoryTransport?
     /// A Top Shelf card's request, held until a session is active.
     private var pendingLink: TopShelfLink?
     private var didAttemptRestore = false
@@ -127,6 +130,23 @@ final class AppContainer: ObservableObject {
         self.tmdbAPIKey = tmdbAPIKey
         self.galleryCacheDirectory = galleryCacheDirectory
         self.topShelf = topShelf
+        let isTesting = arguments.contains("ui-testing") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if !isTesting, let containerID = CloudWatchHistoryTransport.containerIdentifier {
+            let sync = WatchHistorySync(
+                progressStore: playbackProgressStore,
+                recentItemsStore: recentItemsStore,
+                engineStore: PlaybackEngineStore(defaults: appStorage),
+                defaults: appStorage,
+                fileURL: WatchHistorySync.defaultFileURL()
+            )
+            watchHistorySync = sync
+            cloudTransport = CloudWatchHistoryTransport(
+                containerIdentifier: containerID, sync: sync, stateURL: CloudWatchHistoryTransport.defaultStateURL()
+            )
+        } else {
+            watchHistorySync = nil
+            cloudTransport = nil
+        }
         connectionViewModel = ConnectionViewModel(
             preferences: preferences,
             credentialStore: credentialStore,
@@ -269,6 +289,15 @@ final class AppContainer: ObservableObject {
         player.nowPlayingMetadataProvider = { [weak self] object in
             object.virtualPath.flatMap { self?.galleryViewModel?.nowPlayingMetadata(forPath: $0) }
         }
+        if let sync = watchHistorySync {
+            sync.libraryIndex = { [weak self] in self?.galleryViewModel?.watchHistoryIndex() ?? .empty }
+            sync.onRemoteChange = { [weak self] in
+                self?.recentsViewModel?.reload()
+                self?.galleryViewModel?.reloadWatchState()
+            }
+            galleryViewModel?.onIndexChanged = { [weak sync] in sync?.libraryIndexDidChange() }
+            sync.activate(WatchHistorySync.Account(baseURL: connection.baseURL.absoluteString, username: connection.username))
+        }
         route = .browser
         openPendingLink()
     }
@@ -280,6 +309,7 @@ final class AppContainer: ObservableObject {
 
     private func clearActiveSession() {
         playerCoordinator?.playerDidDisappear()
+        watchHistorySync?.deactivate()
         playerCoordinator = nil
         browserViewModel = nil
         recentsViewModel = nil

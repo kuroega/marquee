@@ -14,4 +14,31 @@ MARQUEE_BUNDLE_ID_PREFIX = com.example.marquee
 // App Group shared by the app and the Top Shelf extension.
 MARQUEE_APP_GROUP = group.$(MARQUEE_BUNDLE_ID_PREFIX)
 
+// iCloud sync of watch history between the tvOS and Mac apps. Off by default,
+// since it needs a team whose App ID has iCloud (CloudKit) and push enabled.
+// Set MARQUEE_ICLOUD = YES in Signing.local.xcconfig to turn it on: both apps
+// then use the container iCloud.<bundle ID prefix>, and the Mac app is signed
+// with your Apple Development certificate instead of ad hoc.
+MARQUEE_ICLOUD = NO
+
+MARQUEE_ICLOUD_CONTAINER = $(MARQUEE_ICLOUD_CONTAINER_$(MARQUEE_ICLOUD))
+MARQUEE_ICLOUD_CONTAINER_NO =
+MARQUEE_ICLOUD_CONTAINER_YES = iCloud.$(MARQUEE_BUNDLE_ID_PREFIX)
+
+MARQUEE_TV_ENTITLEMENTS = $(MARQUEE_TV_ENTITLEMENTS_$(MARQUEE_ICLOUD))
+MARQUEE_TV_ENTITLEMENTS_NO = AListTV/AListTV.entitlements
+MARQUEE_TV_ENTITLEMENTS_YES = Config/AListTV-iCloud.entitlements
+
+MARQUEE_MAC_ENTITLEMENTS = $(MARQUEE_MAC_ENTITLEMENTS_$(MARQUEE_ICLOUD))
+MARQUEE_MAC_ENTITLEMENTS_NO =
+MARQUEE_MAC_ENTITLEMENTS_YES = Config/MarqueeMac-iCloud.entitlements
+
+MARQUEE_MAC_CODE_SIGN_STYLE = $(MARQUEE_MAC_CODE_SIGN_STYLE_$(MARQUEE_ICLOUD))
+MARQUEE_MAC_CODE_SIGN_STYLE_NO = Manual
+MARQUEE_MAC_CODE_SIGN_STYLE_YES = Automatic
+
+MARQUEE_MAC_CODE_SIGN_IDENTITY = $(MARQUEE_MAC_CODE_SIGN_IDENTITY_$(MARQUEE_ICLOUD))
+MARQUEE_MAC_CODE_SIGN_IDENTITY_NO = -
+MARQUEE_MAC_CODE_SIGN_IDENTITY_YES = Apple Development
+
 #include? "Signing.local.xcconfig"

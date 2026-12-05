@@ -124,6 +124,9 @@ final class GalleryViewModel: ObservableObject {
     private let topShelf: TopShelfWatchingStore?
     /// A file whose title opens once the library has loaded.
     private var pendingReveal: String?
+    /// Called when the indexed files were loaded or a scan finished, so
+    /// synced watch history can follow files to where they are now.
+    var onIndexChanged: (() -> Void)?
 
     /// The indexed videos, mirroring the store, keyed by path.
     private var files: [String: LibraryFile] = [:]
@@ -235,6 +238,7 @@ final class GalleryViewModel: ObservableObject {
             }
             self.rebuildCatalog()
             self.phase = .ready
+            self.onIndexChanged?()
             self.enqueueMatches(for: self.files.values)
             if let mode = self.dueScanMode() { self.startScan(mode) }
         }
@@ -346,6 +350,7 @@ final class GalleryViewModel: ObservableObject {
             relinkMovedFiles()
         }
         droppedFiles = [:]
+        onIndexChanged?()
         if result.foldersFailed > 0 {
             libraryIssue = result.foldersListed == 0
                 ? "Couldn’t reach your library folders."
@@ -791,6 +796,11 @@ final class GalleryViewModel: ObservableObject {
     }
 
     // MARK: Watch state
+
+    /// The indexed videos by path and by name and size, for iCloud sync.
+    func watchHistoryIndex() -> WatchHistoryLibraryIndex {
+        WatchHistoryLibraryIndex(files: files.values.map { ($0.path, $0.name, $0.size) })
+    }
 
     func reloadWatchState() {
         let mine = { (identity: PlaybackProgressIdentity) in

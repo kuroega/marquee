@@ -8,6 +8,7 @@ Marquee turns the files on your AList server into a library you can browse from 
 - **Files.** *Recents* and a full *Browse* view of your storages.
 - **Player.** Built on VLCKit, so MKV, HEVC, multiple audio tracks and styled (libass) subtitles play natively. Each video can also be switched to mpv (MPVKit) or Apple's AVPlayer from the player's engine menu, and keeps that choice.
 - **Top Shelf.** Your *Watching* shows on the tvOS home screen.
+- **iCloud sync.** Resume points, watched marks, recent files and per-video player choices sync between the Apple TV and the Mac (opt-in, see below).
 
 > Marquee is an unofficial, community client. It is not affiliated with the AList project.
 
@@ -29,6 +30,12 @@ open AListTV.xcodeproj
 
 Signing comes from `Config/Signing.xcconfig`, which picks up your git-ignored `Config/Signing.local.xcconfig`. Set `DEVELOPMENT_TEAM` to your team ID and `MARQUEE_BUNDLE_ID_PREFIX` to a bundle ID your team can register; the Top Shelf extension and App Group are derived from it. The Simulator builds without it. Then run the `AListTV` scheme on an Apple TV or the tvOS Simulator.
 
+### iCloud sync
+
+Watch history syncs through the user's private CloudKit database when the build turns it on. Set `MARQUEE_ICLOUD = YES` in `Config/Signing.local.xcconfig`: both apps then use the container `iCloud.<bundle ID prefix>`, and the Mac app is signed with your Apple Development certificate instead of ad hoc. Your team's App IDs need iCloud (CloudKit) with that container and Push Notifications; automatic signing sets them up on the first build.
+
+What syncs: resume points, watched marks, *Recents* and the engine picked per video. A file is matched across devices by username, file name and size rather than by server address or folder, so a device on Tailscale shares history with one on the LAN, and a video moved to another folder on the server keeps its history. Files a device never learned the size of match by path. What stays on each device: library folders, scans, exclusions and TMDB matches.
+
 ## macOS app (preview)
 
 The `MarqueeMac` scheme builds a native macOS 15+ app. It reuses the tvOS app's view models, AList client, gallery database and player engines, and has its own Mac interface in `MarqueeMac/`:
@@ -41,7 +48,7 @@ The `MarqueeMac` scheme builds a native macOS 15+ app. It reuses the tvOS app's 
 - **Keyboard.** In the player, Space or K plays and pauses, ← → or J L skip 10 s (30 s with Shift) and F toggles full screen. In the menu bar, ⌘1–⌘6 switch sections, ⌘[ goes back, ⌘R refreshes and the Playback menu has the rest.
 - **Settings (⌘,).** Account, library folders, exclusions and metadata, auto-play and subtitle appearance.
 
-VLCKit, mpv and AVPlayer all build for the Mac because VLCKit and MPVKit ship macOS slices. mpv is the Mac's default engine: it decodes with VideoToolbox, while VLCKit's macOS build sends every HTTP request through the system proxy and ignores its bypass list. VLC can still be picked per video from the player's gear menu. On macOS, MPVKit also needs its `Libluajit` binary target, which the tvOS build skips. The build is signed to run locally, so it needs no team or provisioning profile. Run the `MarqueeMac` scheme with *My Mac* as the destination, or build from the command line:
+VLCKit, mpv and AVPlayer all build for the Mac because VLCKit and MPVKit ship macOS slices. mpv is the Mac's default engine: it decodes with VideoToolbox, while VLCKit's macOS build sends every HTTP request through the system proxy and ignores its bypass list. VLC can still be picked per video from the player's gear menu. On macOS, MPVKit also needs its `Libluajit` binary target, which the tvOS build skips. The build is signed to run locally, so it needs no team or provisioning profile (unless iCloud sync is on). Run the `MarqueeMac` scheme with *My Mac* as the destination, or build from the command line:
 
 ```sh
 xcodebuild -project AListTV.xcodeproj -scheme MarqueeMac -destination 'platform=macOS' build
