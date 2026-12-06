@@ -44,6 +44,10 @@ final class PlayerCoordinator: ObservableObject {
     /// used right away (iPhone and iPad, where the countdown can run out
     /// while the phone is turned to landscape).
     var offersResumePrompt = true
+    /// Where playback picked up from a saved resume point without asking
+    /// (`offersResumePrompt` off, or a Top Shelf Play), so the player can
+    /// offer to start over; nil once the viewer does, or for a fresh start.
+    @Published private(set) var resumedPosition: TimeInterval?
     @Published var isAutoPlayEnabled: Bool {
         didSet {
             guard isAutoPlayEnabled != oldValue else { return }
@@ -224,6 +228,7 @@ final class PlayerCoordinator: ObservableObject {
         resumeTask?.cancel()
         resumeTask = nil
         resumePrompt = nil
+        resumedPosition = nil
         discoveryTask?.cancel()
         subtitleSelectionTask?.cancel()
         currentObject = object
@@ -258,6 +263,7 @@ final class PlayerCoordinator: ObservableObject {
             nowPlaying.begin(nowPlayingMetadataProvider(object) ?? .fallback(name: object.name, path: path), handler: self)
             startMonitoring(session: activeSession)
             if let record = resumableProgress, resuming || !offersResumePrompt {
+                resumedPosition = record.position
                 await resume(at: record.position, session: activeSession)
             } else if let record = resumableProgress {
                 beginResumePrompt(position: record.position, duration: record.duration, session: activeSession)
@@ -321,6 +327,28 @@ final class PlayerCoordinator: ObservableObject {
         }
     }
 
+    /// Starts the current video over at any point of playback, past its
+    /// folder's opening like the resume prompt's Start Over.
+    func restartFromBeginning() {
+        guard isPresented, state == .playing else { return }
+        resumeTask?.cancel()
+        resumeTask = nil
+        resumePrompt = nil
+        resumedPosition = nil
+        hasReachedEnding = false
+        hasSkippedEnding = false
+        lastSkipCheckTime = nil
+        let activeSession = sessionID
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.skipSegments.opening <= 0 {
+                await self.controller.seek(to: 0)
+                guard self.sessionID == activeSession, self.isPresented else { return }
+            }
+            await self.playFromStart(session: activeSession)
+        }
+    }
+
     /// Starts the current video past its folder's opening, if one is set.
     private func playFromStart(session: UUID) async {
         let opening = skipSegments.opening
@@ -348,6 +376,7 @@ final class PlayerCoordinator: ObservableObject {
         skipFeedback = nil
         autoPlayGeneration = UUID()
         resumePrompt = nil
+        resumedPosition = nil
         discoveryTask?.cancel()
         discoveryTask = nil
         subtitleSelectionTask?.cancel()

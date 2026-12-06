@@ -78,6 +78,9 @@ final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
 #endif
         setUpMPV()
+#if os(iOS)
+        videoView.onResize = { [weak self] in self?.scheduleVideoReconfigure() }
+#endif
 #if canImport(UIKit)
         NotificationCenter.default.addObserver(self, selector: #selector(didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(willEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -544,15 +547,40 @@ final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
     // MARK: Background
 
     /// MoltenVK loses its surface in the background; with video off until the
-    /// app returns, the picture comes back instead of staying black.
+    /// app returns, the picture comes back instead of staying black. tvOS
+    /// pauses; iOS keeps the audio playing (the app has the audio background
+    /// mode). mpv can't do Picture in Picture: it draws through MoltenVK into
+    /// a Metal layer, and PiP needs an AVPlayerLayer or a sample-buffer layer.
     @objc private func didEnterBackground() {
+#if !os(iOS)
         pause()
+#endif
         setString("vid", "no")
     }
 
     @objc private func willEnterForeground() {
         setString("vid", "auto")
     }
+
+#if os(iOS)
+    private var reconfigureTask: Task<Void, Never>?
+
+    /// mpv's MoltenVK context picks up a new drawable size only when the
+    /// video output reconfigures; turning video off and back on does that
+    /// (the decoder refills from the demuxer cache). Waits for the rotation
+    /// to settle first.
+    private func scheduleVideoReconfigure() {
+        reconfigureTask?.cancel()
+        reconfigureTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self, self.isFileLoaded,
+                  UIApplication.shared.applicationState != .background,
+                  let video = self.getString("vid"), video != "no" else { return }
+            self.setString("vid", "no")
+            self.setString("vid", video)
+        }
+    }
+#endif
 
     // MARK: libmpv helpers
 
@@ -624,6 +652,28 @@ final class MPVVideoView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+#if os(iOS)
+    /// Called when the view's size changes after the first layout (rotation).
+    var onResize: (() -> Void)?
+    private var laidOutSize: CGSize = .zero
+
+    /// MoltenVK sets the drawable size once, so the layer stops tracking its
+    /// bounds, and mpv only reads it when its video output reconfigures. On
+    /// rotation this keeps the drawable at the view's size and asks the
+    /// adapter to reconfigure; otherwise mpv keeps drawing the old frame in
+    /// a corner.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = metalLayer.contentsScale
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        guard size.width > 1, size.height > 1, size != laidOutSize else { return }
+        let isResize = laidOutSize != .zero
+        laidOutSize = size
+        metalLayer.drawableSize = size
+        if isResize { onResize?() }
+    }
+#endif
 }
 #else
 final class MPVVideoView: NSView {
