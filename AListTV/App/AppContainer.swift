@@ -261,6 +261,9 @@ final class AppContainer: ObservableObject {
             onPlaybackStarted: { [weak self] object in self?.recentsViewModel?.recordOpen(object) },
             subtitleDataLoader: subtitleDataLoader
         )
+#if os(iOS)
+        player.offersResumePrompt = false
+#endif
         playerCoordinator = player
         recentsViewModel = RecentsViewModel(
             store: recentItemsStore,

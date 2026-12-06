@@ -40,6 +40,10 @@ final class PlayerCoordinator: ObservableObject {
     @Published private(set) var subtitleOffset: TimeInterval = 0
     @Published private(set) var subtitleAppearance: SubtitleAppearance
     @Published private(set) var resumePrompt: PlaybackResumePrompt?
+    /// Whether a saved resume point is offered with a countdown (the TV) or
+    /// used right away (iPhone and iPad, where the countdown can run out
+    /// while the phone is turned to landscape).
+    var offersResumePrompt = true
     @Published var isAutoPlayEnabled: Bool {
         didSet {
             guard isAutoPlayEnabled != oldValue else { return }
@@ -253,7 +257,7 @@ final class PlayerCoordinator: ObservableObject {
             onPlaybackStarted(object)
             nowPlaying.begin(nowPlayingMetadataProvider(object) ?? .fallback(name: object.name, path: path), handler: self)
             startMonitoring(session: activeSession)
-            if let record = resumableProgress, resuming {
+            if let record = resumableProgress, resuming || !offersResumePrompt {
                 await resume(at: record.position, session: activeSession)
             } else if let record = resumableProgress {
                 beginResumePrompt(position: record.position, duration: record.duration, session: activeSession)
