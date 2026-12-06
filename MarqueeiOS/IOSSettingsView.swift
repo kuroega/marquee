@@ -37,9 +37,13 @@ struct IOSSettingsView: View {
 
     @ViewBuilder private var library: some View {
         Section {
+            // No chosen folders means the scanner lists the whole server.
             if gallery.roots.isEmpty {
-                Text("No folders yet. In Files, open a folder and choose Add Folder to Library.")
-                    .foregroundStyle(.secondary)
+                LabeledContent {
+                    Text("Every folder is scanned for videos.")
+                } label: {
+                    Label("Entire Server", systemImage: "server.rack")
+                }
             }
             ForEach(gallery.roots, id: \.self) { root in
                 Label(root, systemImage: "folder")
@@ -56,8 +60,13 @@ struct IOSSettingsView: View {
         } header: {
             Text("Library Folders")
         } footer: {
-            if let lastScan = gallery.lastScan {
-                Text("Last updated \(lastScan, format: .relative(presentation: .named)). Swipe a folder to remove it.")
+            VStack(alignment: .leading, spacing: 4) {
+                if let lastScan = gallery.lastScan {
+                    Text("Last updated \(lastScan, format: .relative(presentation: .named)).")
+                }
+                Text(gallery.roots.isEmpty
+                     ? "To scan only some folders, open one in Files and choose Add Folder to Library."
+                     : "Swipe a folder to remove it.")
             }
         }
 
