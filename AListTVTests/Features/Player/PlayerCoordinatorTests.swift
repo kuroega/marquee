@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if canImport(UIKit)
+import UIKit
+#endif
 @testable import AListTV
 
 @MainActor
@@ -605,6 +608,34 @@ final class PlayerCoordinatorTests: XCTestCase {
 
         XCTAssertNil(coordinator.resumePrompt)
         XCTAssertEqual(player.playCount, 0)
+    }
+
+    func testScreenSaverIsHeldOffOnlyWhileAVideoPlays() async throws {
+        let api = PlayerFakeAPI(details: [detail(url: "https://media.example/video", path: "/video.mp4")])
+        let player = PlayerFakeController()
+        let coordinator = makeCoordinator(api: api, player: player)
+        XCTAssertFalse(coordinator.isHoldingDisplayAwake)
+
+        await coordinator.play(object: object("/video.mp4"))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(coordinator.isHoldingDisplayAwake)
+#if canImport(UIKit)
+        XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
+#endif
+
+        player.pause()
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertFalse(coordinator.isHoldingDisplayAwake, "a paused video lets the screen saver return")
+
+        player.isBuffering = true
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertTrue(coordinator.isHoldingDisplayAwake, "a buffering video still counts as playing")
+
+        coordinator.playerDidDisappear()
+        XCTAssertFalse(coordinator.isHoldingDisplayAwake)
+#if canImport(UIKit)
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+#endif
     }
 
     func testStartsFromBeginningWithoutSavedProgress() async {

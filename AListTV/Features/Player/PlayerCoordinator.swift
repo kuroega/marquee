@@ -140,6 +140,9 @@ final class PlayerCoordinator: ObservableObject {
     private var hasSkippedEnding = false
     private let nowPlaying: NowPlayingCenter
     private var nowPlayingTask: Task<Void, Never>?
+    private let displaySleepGuard = DisplaySleepGuard()
+    /// Whether the screen saver is held off for the playing video.
+    var isHoldingDisplayAwake: Bool { displaySleepGuard.isHolding }
     /// Title and artwork for the system Now Playing card, from the Gallery's
     /// TMDB match; nil falls back to the file and folder names.
     var nowPlayingMetadataProvider: @MainActor (AListObject) -> NowPlayingMetadata? = { _ in nil }
@@ -866,6 +869,8 @@ final class PlayerCoordinator: ObservableObject {
     }
 
     private func publishNowPlayingTiming(force: Bool = false) {
+        // A paused video lets the screen saver come back; a buffering one doesn't.
+        displaySleepGuard.update(active: controller.isPlaying || controller.isBuffering)
         nowPlaying.update(NowPlayingTiming(elapsed: controller.currentTime, duration: controller.duration, isPlaying: controller.isPlaying), force: force)
     }
 
@@ -1028,6 +1033,7 @@ final class PlayerCoordinator: ObservableObject {
         skipTask = nil
         nowPlayingTask?.cancel()
         nowPlayingTask = nil
+        displaySleepGuard.update(active: false)
     }
 
     private var progressIdentity: PlaybackProgressIdentity? {
