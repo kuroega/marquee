@@ -113,6 +113,14 @@ final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
             ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=10"),
             ("embeddedfonts", "yes"),
         ]
+#if os(macOS)
+        // mpv 0.41's coreaudio output adds a system device listener before
+        // the steps that can fail (it rejects mono, for one) and doesn't
+        // remove it when init fails. The next device change, such as an
+        // AirPlay speaker appearing, calls the listener with the freed AO
+        // and crashes. The avfoundation output has no such listener.
+        options.append(("ao", "avfoundation"))
+#endif
 #if DEBUG
         mpv_request_log_messages(handle, "warn")
 #endif
