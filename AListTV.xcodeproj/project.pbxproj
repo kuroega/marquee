@@ -78,6 +78,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				AListTV.entitlements,
+				App/AListTVApp.swift,
 				Assets.xcassets,
 			);
 			target = 100000000000000000000015 /* MarqueeiOS */;
@@ -117,6 +118,11 @@
 		100000000000000000000036 /* MarqueeMac */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = MarqueeMac;
+			sourceTree = "<group>";
+		};
+		100000000000000000000037 /* MarqueeiOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MarqueeiOS;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -182,6 +188,7 @@
 				100000000000000000000034 /* AListTVTopShelf */,
 				100000000000000000000035 /* Shared */,
 				100000000000000000000036 /* MarqueeMac */,
+				100000000000000000000037 /* MarqueeiOS */,
 				100000000000000000000025 /* Signing.xcconfig */,
 				100000000000000000000003 /* Products */,
 			);
@@ -218,6 +225,7 @@
 			fileSystemSynchronizedGroups = (
 				100000000000000000000031 /* AListTV */,
 				100000000000000000000035 /* Shared */,
+				100000000000000000000037 /* MarqueeiOS */,
 			);
 			name = MarqueeiOS;
 			packageProductDependencies = (
@@ -522,6 +530,7 @@
 		10000000000000000000008C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(MARQUEE_IOS_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -555,6 +564,7 @@
 		10000000000000000000008D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(MARQUEE_IOS_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;

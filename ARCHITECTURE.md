@@ -45,6 +45,7 @@ flowchart TB
 
 - **`AListTV/`** holds almost all the code. The Mac target compiles the whole folder except the tvOS entry point (`App/AListTVApp.swift`), the asset catalog and the entitlements (see `membershipExceptions` in the project file).
 - **`MarqueeMac/`** is only the Mac interface. It has no models or services of its own.
+- **`MarqueeiOS/`** is only the iPhone and iPad interface, built the same way: the `MarqueeiOS` target compiles `AListTV/` minus the same exceptions, plus this folder. Until it has a touch player, it presents the shared tvOS `PlayerView` laid out at 1920×1080 and scaled to fit.
 - **`Shared/`** is the Top Shelf snapshot store. All three targets build it, and the app and extension exchange the *Watching* snapshot through an App Group.
 - **MPVKit is linked before VLCKit** in both apps, so libmpv binds to MPVKit's FFmpeg and libplacebo rather than VLCKit's copies (see [AGENTS.md](AGENTS.md)).
 

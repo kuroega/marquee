@@ -58,12 +58,24 @@ The Mac app icon is generated from the tvOS icon layers. After changing the tvOS
 
 The Mac app has all of the tvOS app's features except Top Shelf and Dolby Vision display switching, which only exist on tvOS (macOS handles HDR output itself), and the player's diagnostics overlay.
 
+## iPhone and iPad app (preview)
+
+The `MarqueeiOS` scheme builds an iOS 17+ app for iPhone and iPad from the same shared code, with its own touch interface in `MarqueeiOS/`:
+
+- **Tabs.** Gallery, Files, Recents and Settings, each with its own navigation stack, so every screen has a back button and swipe-back.
+- **Gallery.** Shelves that scroll sideways with See All, and searchable poster grids with three columns on an iPhone in portrait and more on wider screens. A title page has a full-width Play button, a Version menu for movies with several files, and episodes by season for shows. Long-press a poster for Mark as Watched, Show in Files and Exclude.
+- **Files.** A folder list; long-press a folder to add it to the library, or use the ⋯ menu to sort and refresh.
+- **Player.** For now the tvOS player, scaled to fit the screen, with a close button. Its buttons and panels work by touch. Gestures, Picture in Picture and background audio are still to come.
+
+The iOS app icon is generated from the tvOS icon layers too: run `swift scripts/make-ios-icon.swift` from the repo root.
+
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `AListTV/` | tvOS app sources (SwiftUI). The models, services and player engines are shared with the macOS app, and `App/PlatformCompat.swift` holds the platform shims. |
 | `MarqueeMac/` | The macOS app's interface |
+| `MarqueeiOS/` | The iPhone and iPad app's interface |
 | `AListTVTopShelf/` | Top Shelf extension |
 | `AListTVTests/`, `AListTVUITests/` | Unit and UI tests |
 | `Config/` | Info.plists, entitlements, TMDB config template |
