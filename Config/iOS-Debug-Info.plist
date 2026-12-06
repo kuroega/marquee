@@ -23,7 +23,7 @@
 	<string>$(MARQUEE_ICLOUD_CONTAINER)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsLocalNetworking</key>
+		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
 </dict>

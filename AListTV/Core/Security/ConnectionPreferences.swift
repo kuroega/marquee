@@ -90,6 +90,10 @@ enum ServerURLValidator {
         if normalized == "localhost" || normalized.hasSuffix(".local") {
             return true
         }
+        // Tailscale MagicDNS names: traffic stays inside the WireGuard tunnel.
+        if normalized.hasSuffix(".ts.net"), normalized.count > ".ts.net".count {
+            return true
+        }
 
         if let address = IPv4Address(normalized) {
             let octets = address.rawValue
@@ -98,6 +102,8 @@ enum ServerURLValidator {
                 || (octets[0] == 169 && octets[1] == 254)
                 || (octets[0] == 172 && (16 ... 31).contains(octets[1]))
                 || (octets[0] == 192 && octets[1] == 168)
+                // 100.64.0.0/10 shared address space, used by Tailscale.
+                || (octets[0] == 100 && (64 ... 127).contains(octets[1]))
         }
 
         guard let address = IPv6Address(normalized) else { return false }

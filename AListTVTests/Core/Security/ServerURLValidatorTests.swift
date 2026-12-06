@@ -22,7 +22,19 @@ final class ServerURLValidatorTests: XCTestCase {
             try ServerURLValidator.validate("http://media-server.local:5244").absoluteString,
             "http://media-server.local:5244"
         )
+        XCTAssertEqual(
+            try ServerURLValidator.validate("http://100.101.102.103:5244").absoluteString,
+            "http://100.101.102.103:5244"
+        )
+        XCTAssertEqual(
+            try ServerURLValidator.validate("http://media.tail1234.ts.net:5244").absoluteString,
+            "http://media.tail1234.ts.net:5244"
+        )
         assertError(.insecureURL, value: "http://203.0.113.1:5244")
+        assertError(.insecureURL, value: "http://100.128.0.1:5244")
+        assertError(.insecureURL, value: "http://100.63.255.255:5244")
+        assertError(.insecureURL, value: "http://ts.net:5244")
+        assertError(.insecureURL, value: "http://evil-ts.net:5244")
         assertError(.insecureURL, value: "http://10.0.0.1.example.com:5244")
         assertError(.insecureURL, value: "http://fc.example.com:5244")
     }

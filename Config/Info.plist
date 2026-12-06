@@ -17,5 +17,10 @@
 	<string>$(MARQUEE_APP_GROUP)</string>
 	<key>MarqueeCloudContainer</key>
 	<string>$(MARQUEE_ICLOUD_CONTAINER)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
