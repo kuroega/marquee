@@ -56,9 +56,13 @@ private struct MacLibrarySettings: View {
     var body: some View {
         Form {
             Section {
+                // No chosen folders means the scanner lists the whole server.
                 if gallery.roots.isEmpty {
-                    Text("No folders yet. In Browse, right-click a folder and choose Add to Library.")
-                        .foregroundStyle(.secondary)
+                    LabeledContent {
+                        Text("Every folder is scanned for videos.")
+                    } label: {
+                        Label("Entire Server", systemImage: "server.rack")
+                    }
                 }
                 ForEach(gallery.roots, id: \.self) { root in
                     HStack {
@@ -76,8 +80,13 @@ private struct MacLibrarySettings: View {
             } header: {
                 Text("Library Folders")
             } footer: {
-                if let lastScan = gallery.lastScan {
-                    Text("Last updated \(lastScan, format: .relative(presentation: .named)).")
+                VStack(alignment: .leading, spacing: 4) {
+                    if let lastScan = gallery.lastScan {
+                        Text("Last updated \(lastScan, format: .relative(presentation: .named)).")
+                    }
+                    if gallery.roots.isEmpty {
+                        Text("To scan only some folders, right-click one in Browse and choose Add to Library.")
+                    }
                 }
             }
 
