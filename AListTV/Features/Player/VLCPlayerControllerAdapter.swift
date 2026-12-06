@@ -11,7 +11,14 @@ import VLCKit
 
 @MainActor
 final class VLCPlayerControllerAdapter: NSObject, ObservableObject, PlayerControlling, VLCMediaPlayerDelegate {
-#if canImport(UIKit)
+#if os(iOS)
+    /// Conforms to VLCKit's Picture in Picture drawable, so VLC draws through
+    /// its sample-buffer display, which can move into a PiP window.
+    let videoView = VLCPictureInPictureView()
+    /// VLC's PiP window controller, once the current video's display is up;
+    /// nil before that and after the media is replaced or stopped.
+    @Published private(set) var pictureInPicture: VLCPictureInPictureHandle?
+#elseif canImport(UIKit)
     let videoView = UIView()
 #else
     let videoView = NSView.blackLayerBacked()
@@ -63,6 +70,12 @@ final class VLCPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
         super.init()
 
         mediaPlayer.delegate = self
+#if os(iOS)
+        videoView.mediaControl = VLCPictureInPictureMediaControl(player: mediaPlayer, adapter: self)
+        videoView.onReady = { [weak self] handle in
+            Task { @MainActor [weak self] in self?.pictureInPicture = handle }
+        }
+#endif
         mediaPlayer.drawable = videoView
         mediaPlayer.timeChangeUpdateInterval = 0.5
     }
@@ -84,6 +97,9 @@ final class VLCPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
 
     func replaceCurrentItem(url: URL, preservingSelections: Bool) {
         mediaPlayer.stop()
+#if os(iOS)
+        pictureInPicture = nil
+#endif
         currentTime = 0
         duration = 0
         isPlaying = false
@@ -141,6 +157,9 @@ final class VLCPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
         hasStartedPlayback = false
         interruptedTime = nil
         mediaPlayer.stop()
+#if os(iOS)
+        pictureInPicture = nil
+#endif
     }
 
     func seek(to seconds: TimeInterval) async {
@@ -276,6 +295,10 @@ final class VLCPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
     }
 
     private func handleStateChange(_ state: VLCMediaPlayerState) {
+#if os(iOS)
+        // The PiP window shows play/pause and the timeline from these.
+        defer { pictureInPicture?.controller.invalidatePlaybackState() }
+#endif
         switch state {
         case .playing:
             hasStartedPlayback = true
@@ -465,3 +488,82 @@ private extension String {
         return value.isEmpty ? nil : value
     }
 }
+
+#if os(iOS)
+/// VLC's PiP window controller. VLCKit hands it over from its display
+/// thread; it is only used on the main actor after that.
+struct VLCPictureInPictureHandle: @unchecked Sendable {
+    let controller: any VLCPictureInPictureWindowControlling
+}
+
+/// The video surface VLC draws into. Conforming to
+/// `VLCPictureInPictureDrawable` makes VLC use its sample-buffer display and
+/// report, through `pictureInPictureReady`, a controller that starts PiP.
+final class VLCPictureInPictureView: UIView, VLCPictureInPictureDrawable {
+    // Set once, before the view becomes VLC's drawable; read on VLC's threads.
+    nonisolated(unsafe) var mediaControl: VLCPictureInPictureMediaControl?
+    nonisolated(unsafe) var onReady: (@Sendable (VLCPictureInPictureHandle) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    nonisolated func mediaController() -> (any VLCPictureInPictureMediaControlling)! {
+        mediaControl
+    }
+
+    nonisolated func pictureInPictureReady() -> (((any VLCPictureInPictureWindowControlling)?) -> Void)! {
+        let onReady = self.onReady
+        return { controller in
+            guard let controller else { return }
+            onReady?(VLCPictureInPictureHandle(controller: controller))
+        }
+    }
+}
+
+/// Answers the PiP window's playback questions from libvlc, which is safe to
+/// read from any thread, and sends its commands to the adapter on the main
+/// actor.
+final class VLCPictureInPictureMediaControl: NSObject, VLCPictureInPictureMediaControlling, @unchecked Sendable {
+    private weak var player: VLCMediaPlayer?
+    private weak var adapter: VLCPlayerControllerAdapter?
+
+    init(player: VLCMediaPlayer, adapter: VLCPlayerControllerAdapter) {
+        self.player = player
+        self.adapter = adapter
+    }
+
+    func play() {
+        Task { @MainActor [weak self] in self?.adapter?.play() }
+    }
+
+    func pause() {
+        Task { @MainActor [weak self] in self?.adapter?.pause() }
+    }
+
+    func seek(by offset: Int64, completion: (() -> Void)!) {
+        let done = completion.map { block in UncheckedBlock(block: block) }
+        Task { @MainActor [weak self] in
+            if let adapter = self?.adapter {
+                await adapter.seek(to: adapter.currentTime + TimeInterval(offset) / 1_000)
+            }
+            done?.block()
+        }
+    }
+
+    func mediaLength() -> Int64 { Int64(player?.media?.length.intValue ?? 0) }
+
+    func mediaTime() -> Int64 { Int64(player?.time.intValue ?? 0) }
+
+    func isMediaSeekable() -> Bool { player?.isSeekable ?? false }
+
+    func isMediaPlaying() -> Bool { player?.isPlaying ?? false }
+
+    private struct UncheckedBlock: @unchecked Sendable {
+        let block: () -> Void
+    }
+}
+#endif
