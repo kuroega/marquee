@@ -166,6 +166,35 @@ final class BrowserViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.focusedVirtualPath, "/Folder")
     }
 
+    func testKeepsParentListingsOnTheOpenFoldersPath() async throws {
+        let folder = object("Folder", directory: true)
+        let movie = object("Movie.mkv")
+        let inner = AListObject(virtualPath: "/Folder/Inner", name: "Inner", size: 0, isDirectory: true, modified: nil)
+        let api = BrowserFakeAPI(responses: [
+            .success(path: "/", page: 1, value: DirectoryPage(content: [folder, movie], hasMore: false, page: 1, perPage: 200)),
+            .success(path: "/Folder", page: 1, value: DirectoryPage(content: [inner], hasMore: false, page: 1, perPage: 200)),
+            .success(path: "/Folder/Inner", page: 1, value: DirectoryPage(content: [], hasMore: false, page: 1, perPage: 200)),
+            .success(path: "/", page: 1, value: DirectoryPage(content: [folder, movie], hasMore: false, page: 1, perPage: 200), delay: 200_000_000)
+        ])
+        let viewModel = BrowserViewModel(api: api)
+        viewModel.loadInitial()
+        try await waitUntil { viewModel.items.count == 2 }
+        viewModel.open(viewModel.items[0])
+        try await waitUntil { viewModel.items.map(\.name) == ["Inner"] }
+        viewModel.open(viewModel.items[0])
+        try await waitUntil { viewModel.state == .empty }
+
+        XCTAssertEqual(viewModel.lastListings["/"]?.map(\.name), ["Folder", "Movie.mkv"])
+        XCTAssertEqual(viewModel.lastListings["/Folder"]?.map(\.name), ["Inner"])
+
+        // Going back to the root keeps its listing while it loads again and
+        // drops the folders below it.
+        viewModel.navigate(to: "/")
+        XCTAssertEqual(viewModel.state, .loading)
+        XCTAssertEqual(viewModel.lastListings["/"]?.map(\.name), ["Folder", "Movie.mkv"])
+        XCTAssertNil(viewModel.lastListings["/Folder"])
+    }
+
     func testForbiddenRetryState() async throws {
         let api = BrowserFakeAPI(responses: [
             .failure(path: "/", page: 1, error: .server(code: 403, message: "forbidden")),
