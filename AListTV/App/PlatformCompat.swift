@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The tvOS app and the macOS build share these sources. These aliases cover the
+// The tvOS app, the macOS build and the iOS build share these sources. These aliases cover the
 // few places that need a native view or image type.
 
 extension View {
@@ -83,5 +83,18 @@ extension NSView {
         view.layer?.backgroundColor = NSColor.black.cgColor
         return view
     }
+}
+#endif
+
+#if os(iOS)
+// No-op stand-ins for the tvOS focus engine and Siri Remote commands, so the
+// shared views compile on iOS. The iOS build will get its own touch views.
+enum MoveCommandDirection { case up, down, left, right }
+
+extension View {
+    func focusSection() -> some View { self }
+    func onMoveCommand(perform action: ((MoveCommandDirection) -> Void)?) -> some View { self }
+    func onExitCommand(perform action: (() -> Void)?) -> some View { self }
+    func onPlayPauseCommand(perform action: (() -> Void)?) -> some View { self }
 }
 #endif
