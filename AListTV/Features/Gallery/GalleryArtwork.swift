@@ -200,11 +200,11 @@ enum GalleryPalette {
 // MARK: - Liquid Glass
 
 extension View {
-    /// Liquid Glass on tvOS 26 and later; a frosted material with a hairline
+    /// Liquid Glass on tvOS, macOS and iOS 26 and later; a frosted material with a hairline
     /// edge on earlier systems.
     @ViewBuilder
     func liquidGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(tvOS 26.0, macOS 26.0, *) {
+        if #available(tvOS 26.0, macOS 26.0, iOS 26.0, *) {
             self.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
         } else {
             self

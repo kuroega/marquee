@@ -139,7 +139,7 @@ final class NativePlayerControllerAdapter: NSObject, ObservableObject, PlayerCon
         switch item.status {
         case .readyToPlay:
             refreshTiming()
-#if !os(macOS)
+#if os(tvOS)
             let asset = item.asset
             Task { [weak self] in
                 let criteria = try? await asset.load(.preferredDisplayCriteria)
@@ -253,6 +253,7 @@ final class PlayerLayerView: UIView {
     /// The stream's dynamic range and frame rate. With "Match Content" on,
     /// tvOS switches the display (e.g. into Dolby Vision) while this view is
     /// on screen, and restores the user's mode once it leaves.
+#if os(tvOS)
     var displayCriteria: AVDisplayCriteria? {
         didSet { window?.avDisplayManager.preferredDisplayCriteria = displayCriteria }
     }
@@ -262,6 +263,10 @@ final class PlayerLayerView: UIView {
         window?.avDisplayManager.preferredDisplayCriteria = nil
         newWindow?.avDisplayManager.preferredDisplayCriteria = displayCriteria
     }
+#else
+    /// iOS has no display mode switching; kept so the shared adapter compiles.
+    var displayCriteria: AnyObject?
+#endif
 
     override init(frame: CGRect) {
         super.init(frame: frame)
