@@ -534,6 +534,43 @@ final class PlayerCoordinatorTests: XCTestCase {
         XCTAssertEqual(player.playCount, 1)
     }
 
+    func testRestartFromBeginningAfterResumingRightAway() async throws {
+        let suite = "PlayerCoordinatorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let store = PlaybackProgressStore(defaults: defaults)
+        let identity = PlaybackProgressIdentity(baseURL: "https://alist.example", username: "alice", virtualPath: "/video.mp4")
+        store.update(identity: identity, position: 60, duration: 200)
+        let api = PlayerFakeAPI(details: [detail(url: "https://media.example/video", path: "/video.mp4")])
+        let player = PlayerFakeController()
+        let coordinator = makeCoordinator(api: api, player: player, store: store)
+        coordinator.offersResumePrompt = false
+
+        await coordinator.play(object: object("/video.mp4"))
+        XCTAssertEqual(coordinator.resumedPosition, 60)
+
+        coordinator.restartFromBeginning()
+        try await waitUntil { player.seekValues == [60, 0] && player.playCount == 2 }
+        XCTAssertNil(coordinator.resumedPosition)
+    }
+
+    func testRestartFromBeginningSkipsTheFolderOpening() async throws {
+        let skipStore = SkipSegmentsStore(defaults: progressStoreDefaults())
+        let api = PlayerFakeAPI(details: [detail(url: "https://media.example/episode-1", path: "/Show/Episode 1.mp4")])
+        let player = PlayerFakeController()
+        let coordinator = makeCoordinator(api: api, player: player, skipSegmentsStore: skipStore)
+
+        await coordinator.play(object: object("/Show/Episode 1.mp4"))
+        XCTAssertNil(coordinator.resumedPosition, "a fresh start offers no restart")
+        player.currentTime = 89.6
+        coordinator.markOpeningEnd()
+        player.currentTime = 150
+
+        coordinator.restartFromBeginning()
+        try await waitUntil { player.seekValues == [90] && player.playCount == 2 }
+        XCTAssertEqual(coordinator.skipFeedback, "Skipped opening")
+    }
+
     func testSavedProgressTimesOutToBeginning() async throws {
         let suite = "PlayerCoordinatorTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
