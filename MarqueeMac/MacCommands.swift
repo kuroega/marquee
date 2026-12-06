@@ -75,6 +75,12 @@ private struct MacPlaybackMenuItems: View {
         .disabled(!playing)
         Divider()
         Toggle("Play Next Automatically", isOn: $coordinator.isAutoPlayEnabled)
+        Button("Show/Hide Stats for Nerds") {
+            let controller = coordinator.controller
+            controller.setDiagnosticsEnabled(controller.diagnostics == nil)
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .disabled(!playing)
     }
 
     private func skip(_ delta: TimeInterval) {

@@ -234,8 +234,9 @@ struct MacLibraryView: View {
 
 #if DEBUG
     /// `-mac-section <name>` opens a sidebar section, `-mac-reveal <path>`
-    /// opens the library title holding a file and `-mac-engine <engine>`
-    /// switches the video `-debug-play` started, for screenshots and checks.
+    /// opens the library title holding a file, `-mac-engine <engine>`
+    /// switches the video `-debug-play` started and `-mac-stats` opens its
+    /// Stats for Nerds, for screenshots and checks.
     private func applyDebugLaunchArguments() {
         let arguments = ProcessInfo.processInfo.arguments
         func value(after flag: String) -> String? {
@@ -251,6 +252,16 @@ struct MacLibraryView: View {
                     try? await Task.sleep(for: .milliseconds(250))
                 }
                 player.selectEngine(engine)
+            }
+        }
+        if arguments.contains("-mac-stats") {
+            Task {
+                for _ in 0..<40 where !player.isPresented {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                // Past any `-mac-engine` switch, which replaces the controller.
+                try? await Task.sleep(for: .seconds(2))
+                player.controller.setDiagnosticsEnabled(true)
             }
         }
         if let path = value(after: "-mac-reveal") {

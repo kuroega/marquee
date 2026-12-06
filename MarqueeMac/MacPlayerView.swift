@@ -51,6 +51,7 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
     @State private var scrubTime: TimeInterval?
     @State private var window: NSWindow?
     @State private var isFullScreen = false
+    @State private var diagnosticsHistory = PlaybackDiagnosticsHistory()
     @FocusState private var focused: Bool
 
     private static var skipInterval: TimeInterval { 10 }
@@ -82,6 +83,16 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
             }
 
             feedback
+
+            if let diagnostics = adapter.diagnostics {
+                PlaybackDiagnosticsPanel(snapshot: diagnostics, history: diagnosticsHistory, layout: .mac, close: { adapter.setDiagnosticsEnabled(false) })
+                    .environment(\.colorScheme, .dark)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 44)
+                    .padding(.trailing, 16)
+                    .transition(.opacity)
+            }
 
             if let prompt = coordinator.resumePrompt {
                 resumePanel(prompt)
@@ -119,6 +130,11 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
             if playing { scheduleHide() } else { revealControls() }
         }
         .onChange(of: controlsVisible) { _, visible in setTrafficLightsHidden(!visible) }
+        .onChange(of: adapter.diagnostics, initial: true) { old, snapshot in
+            guard let snapshot else { return }
+            if old == nil { diagnosticsHistory = PlaybackDiagnosticsHistory() }
+            diagnosticsHistory.record(snapshot, at: ProcessInfo.processInfo.systemUptime)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
             if note.object as? NSWindow === (hostWindow) { isFullScreen = true }
         }
@@ -126,6 +142,7 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
             if note.object as? NSWindow === (hostWindow) { isFullScreen = false }
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
+        .animation(.easeOut(duration: 0.2), value: adapter.diagnostics != nil)
     }
 
     // MARK: Controls
@@ -315,6 +332,10 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
             }
             Divider()
             Toggle("Play Next Automatically", isOn: $coordinator.isAutoPlayEnabled)
+            Toggle("Stats for Nerds", isOn: Binding(
+                get: { adapter.diagnostics != nil },
+                set: { adapter.setDiagnosticsEnabled($0) }
+            ))
         } label: {
             Image(systemName: "gearshape")
         }
@@ -409,14 +430,20 @@ struct MacPlayerStage<Adapter: ObservableObject & PlayerControlling>: View {
         case .rightArrow:
             skip(by: step)
         case .escape:
-            guard isFullScreen else { return .ignored }
-            toggleFullScreen()
+            if adapter.diagnostics != nil {
+                adapter.setDiagnosticsEnabled(false)
+            } else if isFullScreen {
+                toggleFullScreen()
+            } else {
+                return .ignored
+            }
         default:
             switch press.characters.lowercased() {
             case "k": togglePlayback()
             case "j": skip(by: -step)
             case "l": skip(by: step)
             case "f": toggleFullScreen()
+            case "i": adapter.setDiagnosticsEnabled(adapter.diagnostics == nil)
             default: return .ignored
             }
         }
