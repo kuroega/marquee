@@ -43,9 +43,10 @@ struct IOSFilesTab: View {
     }
 }
 
-/// One folder's listing. Only the folder the browser has open shows items;
-/// one revealed underneath during a swipe back shows a spinner until the
-/// browser loads it.
+/// One folder's listing. Only the folder the browser has open is live. One
+/// revealed underneath during a swipe back shows its last listing (or a
+/// spinner if there is none), and keeps showing it while the browser loads
+/// it again.
 private struct IOSFolderView: View {
     @ObservedObject var browser: BrowserViewModel
     @ObservedObject var gallery: GalleryViewModel
@@ -60,7 +61,7 @@ private struct IOSFolderView: View {
             if isCurrent {
                 content
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                placeholder
             }
         }
         .navigationTitle(folder == "/" ? "Files" : (folder as NSString).lastPathComponent)
@@ -77,10 +78,21 @@ private struct IOSFolderView: View {
         }
     }
 
+    /// The folder's last listing, read-only, until it's live again.
+    @ViewBuilder private var placeholder: some View {
+        if let items = browser.lastListings[folder], !items.isEmpty {
+            List(items) { item in row(item) }
+                .listStyle(.plain)
+                .allowsHitTesting(false)
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch browser.state {
         case .idle, .loading:
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            placeholder
         case .empty:
             ContentUnavailableView("Empty Folder", systemImage: "folder", description: Text("This folder has no files."))
         case .forbidden:

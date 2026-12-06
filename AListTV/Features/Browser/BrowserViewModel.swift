@@ -31,8 +31,15 @@ final class BrowserViewModel: ObservableObject {
         case loadMoreFailed(message: String)
     }
     @Published private(set) var state: State = .idle
-    @Published private(set) var path = "/"
+    @Published private(set) var path = "/" {
+        willSet { rememberListing(leaving: path, for: newValue) }
+    }
     @Published private(set) var items: [AListObject] = []
+    /// The last listing of each folder above the open one, by path, so a
+    /// client can show a parent folder's items while it loads again (the iOS
+    /// Files tab shows them during a swipe back). Folders off the open
+    /// folder's path are dropped.
+    private(set) var lastListings: [String: [AListObject]] = [:]
     @Published var focusedVirtualPath: String?
     @Published private(set) var sortCriterion: BrowserSortCriterion = .name
     @Published private(set) var isSortAscending = true
@@ -175,6 +182,21 @@ final class BrowserViewModel: ObservableObject {
         sortCriterion = criterion
         isSortAscending = ascending
         updateItems()
+    }
+
+    /// Keeps `oldPath`'s items when the browser goes into one of its
+    /// subfolders, and keeps only the folders on `newPath`'s way up.
+    private func rememberListing(leaving oldPath: String, for newPath: String) {
+        guard newPath != oldPath else { return }
+        var kept = lastListings.filter { Self.isSelfOrAncestor($0.key, of: newPath) }
+        if !items.isEmpty, Self.isSelfOrAncestor(oldPath, of: newPath) {
+            kept[oldPath] = items
+        }
+        lastListings = kept
+    }
+
+    private static func isSelfOrAncestor(_ folder: String, of path: String) -> Bool {
+        folder == path || folder == "/" || path.hasPrefix(folder + "/")
     }
 
     private var isLoadMoreFailure: Bool {
