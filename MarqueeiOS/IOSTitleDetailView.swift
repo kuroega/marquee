@@ -386,6 +386,7 @@ struct IOSFileRow: View {
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
+                IOSDownloadBadge(path: file.path)
                 switch status {
                 case .watched:
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
@@ -412,6 +413,7 @@ struct IOSFileRow: View {
                     Label("Clear Resume Point", systemImage: "arrow.counterclockwise")
                 }
             }
+            IOSDownloadMenuItems(object: file.object)
             Button { actions.reveal(file.object) } label: { Label("Show in Files", systemImage: "folder") }
             if gallery.canExclude(file.path) {
                 Button(role: .destructive) { gallery.exclude([file.path]) } label: {

@@ -21,6 +21,12 @@ final class AppContainer: ObservableObject {
     /// Backing store for view preferences such as the home mode and layout.
     let appStorage: UserDefaults
 
+    /// Downloaded copies the player uses in place of the server's stream.
+    weak var localMedia: (any LocalMediaProviding)? {
+        didSet { playerCoordinator?.localMedia = localMedia }
+    }
+
+    private let clientFactory: AListClientFactory
     private let controllerFactory: @MainActor () -> any PlayerControlling
     private let nativeControllerFactory: @MainActor () -> (any PlayerControlling)?
     private let mpvControllerFactory: (@MainActor () -> any PlayerControlling)?
@@ -118,6 +124,7 @@ final class AppContainer: ObservableObject {
         subtitleDataLoader = PlayerCoordinator.loadSubtitleData
 #endif
 
+        self.clientFactory = clientFactory
         self.controllerFactory = controllerFactory
         self.nativeControllerFactory = nativeControllerFactory
         self.mpvControllerFactory = mpvControllerFactory
@@ -244,26 +251,12 @@ final class AppContainer: ObservableObject {
               let api = connectionViewModel.activeAPI,
               let connection = connectionViewModel.activeConnection else { return }
 
-        let player = PlayerCoordinator(
+        let player = makePlayer(
             api: api,
-            controller: controllerFactory(),
-            nativeController: nativeControllerFactory(),
-            nativePlaysDolbyVision: NativePlayerControllerAdapter.isSupported,
-            mpvControllerFactory: mpvControllerFactory,
-            engineStore: PlaybackEngineStore(defaults: appStorage),
-            progressStore: playbackProgressStore,
-            subtitleAppearanceStore: subtitleAppearanceStore,
-            playbackSettingsStore: playbackSettingsStore,
-            skipSegmentsStore: SkipSegmentsStore(defaults: appStorage),
-            baseURL: connection.baseURL,
-            username: connection.username,
+            connection: connection,
             onUnauthorized: { [weak self] in self?.handleUnauthorized() },
-            onPlaybackStarted: { [weak self] object in self?.recentsViewModel?.recordOpen(object) },
-            subtitleDataLoader: subtitleDataLoader
+            onPlaybackStarted: { [weak self] object in self?.recentsViewModel?.recordOpen(object) }
         )
-#if os(iOS)
-        player.offersResumePrompt = false
-#endif
         playerCoordinator = player
         recentsViewModel = RecentsViewModel(
             store: recentItemsStore,
@@ -303,6 +296,51 @@ final class AppContainer: ObservableObject {
         }
         route = .browser
         openPendingLink()
+    }
+
+    private func makePlayer(
+        api: any AListAPI,
+        connection: StoredConnection,
+        onUnauthorized: @escaping @MainActor () async -> Void,
+        onPlaybackStarted: @escaping @MainActor (AListObject) -> Void
+    ) -> PlayerCoordinator {
+        let player = PlayerCoordinator(
+            api: api,
+            controller: controllerFactory(),
+            nativeController: nativeControllerFactory(),
+            nativePlaysDolbyVision: NativePlayerControllerAdapter.isSupported,
+            mpvControllerFactory: mpvControllerFactory,
+            engineStore: PlaybackEngineStore(defaults: appStorage),
+            progressStore: playbackProgressStore,
+            subtitleAppearanceStore: subtitleAppearanceStore,
+            playbackSettingsStore: playbackSettingsStore,
+            skipSegmentsStore: SkipSegmentsStore(defaults: appStorage),
+            baseURL: connection.baseURL,
+            username: connection.username,
+            onUnauthorized: onUnauthorized,
+            onPlaybackStarted: onPlaybackStarted,
+            subtitleDataLoader: subtitleDataLoader
+        )
+#if os(iOS)
+        player.offersResumePrompt = false
+#endif
+        player.localMedia = localMedia
+        return player
+    }
+
+    /// A player for downloaded files while signed out or offline, under the
+    /// remembered account so resume points carry over. It never signs out:
+    /// a server that can't be reached is the reason it exists.
+    func makeOfflinePlayer() -> PlayerCoordinator? {
+        guard let connection = connectionViewModel.rememberedConnection else { return nil }
+        return makePlayer(
+            api: clientFactory(connection.baseURL, connection.clientID),
+            connection: connection,
+            onUnauthorized: {},
+            onPlaybackStarted: { [weak self] object in
+                _ = self?.recentItemsStore.recordOpen(object, account: RecentItemsAccount(baseURL: connection.baseURL.absoluteString, username: connection.username))
+            }
+        )
     }
 
     private func handleUnauthorized() {

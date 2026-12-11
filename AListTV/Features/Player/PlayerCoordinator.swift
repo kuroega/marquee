@@ -146,6 +146,17 @@ final class PlayerCoordinator: ObservableObject {
     /// Title and artwork for the system Now Playing card, from the Gallery's
     /// TMDB match; nil falls back to the file and folder names.
     var nowPlayingMetadataProvider: @MainActor (AListObject) -> NowPlayingMetadata? = { _ in nil }
+    /// Downloaded copies played in place of the server's stream; nil where
+    /// the app keeps no downloads (tvOS, macOS).
+    weak var localMedia: (any LocalMediaProviding)?
+    /// Whether the current file plays from a downloaded copy.
+    @Published private(set) var isPlayingLocalFile = false
+
+    /// Where a file's video comes from: the server, or a downloaded copy.
+    private enum MediaSource {
+        case remote(FileDetail)
+        case local(URL)
+    }
 
     init(
         api: any AListAPI,
@@ -256,9 +267,9 @@ final class PlayerCoordinator: ObservableObject {
         state = .loading
 
         do {
-            let detail = try await api.get(path: path)
+            let source = try await mediaSource(for: path)
             guard sessionID == activeSession else { return }
-            try loadMedia(detail, preservingSelections: false)
+            try loadMedia(source, preservingSelections: false)
             guard sessionID == activeSession else { return }
             isPresented = true
             state = .playing
@@ -390,6 +401,7 @@ final class PlayerCoordinator: ObservableObject {
         isPresented = false
         state = .idle
         currentObject = nil
+        isPlayingLocalFile = false
         externalSubtitles = []
         externalSubtitleDiscoveryState = .idle
         subtitleSelectionError = nil
@@ -467,9 +479,14 @@ final class PlayerCoordinator: ObservableObject {
             subtitleSelectionTask = Task { [weak self] in
                 guard let self else { return }
                 do {
-                    let detail = try await self.api.get(path: option.virtualPath)
-                    guard !Task.isCancelled, self.sessionID == activeSession else { return }
-                    let url = try PlayableURLValidator.validate(detail.rawURL)
+                    let url: URL
+                    if let local = self.localFile(for: option.virtualPath) {
+                        url = local
+                    } else {
+                        let detail = try await self.api.get(path: option.virtualPath)
+                        guard !Task.isCancelled, self.sessionID == activeSession else { return }
+                        url = try PlayableURLValidator.validate(detail.rawURL)
+                    }
                     let extensionName = URL(fileURLWithPath: option.title).pathExtension.lowercased()
                     if ["srt", "ass", "ssa"].contains(extensionName) {
                         let data = try await self.subtitleDataLoader(url)
@@ -546,9 +563,9 @@ final class PlayerCoordinator: ObservableObject {
         let wasPlaying = controller.isPlaying
 
         do {
-            let detail = try await api.get(path: path)
+            let source = try await mediaSource(for: path)
             guard sessionID == activeSession, subtitleAppearanceReloadID == reloadID else { return }
-            try loadMedia(detail, preservingSelections: true)
+            try loadMedia(source, preservingSelections: true)
             if position > 0 { await controller.seek(to: position) }
             guard sessionID == activeSession, subtitleAppearanceReloadID == reloadID else { return }
             if wasPlaying { controller.play() }
@@ -718,7 +735,18 @@ final class PlayerCoordinator: ObservableObject {
                 await self.onUnauthorized()
             } catch {
                 guard !Task.isCancelled, self.sessionID == session else { return }
-                self.externalSubtitleDiscoveryState = .failed(message: "Unable to load external subtitles.")
+                // Offline, a downloaded video still offers its downloaded subtitles.
+                let local = self.localObjects(in: parent).compactMap { object -> ExternalSubtitleOption? in
+                    guard let path = object.virtualPath, path != AListPath.normalize(videoPath), Self.isSupportedSubtitle(path: path) else { return nil }
+                    return ExternalSubtitleOption(id: path, virtualPath: path, title: object.name)
+                }
+                guard self.isPlayingLocalFile, !local.isEmpty else {
+                    self.externalSubtitleDiscoveryState = .failed(message: "Unable to load external subtitles.")
+                    return
+                }
+                self.externalSubtitles = Self.filteredAndSortedSubtitles(local, videoPath: videoPath)
+                self.externalSubtitleDiscoveryState = .loaded
+                await self.selectMatchingSubtitle(videoPath: videoPath, session: session)
             }
         }
     }
@@ -744,8 +772,15 @@ final class PlayerCoordinator: ObservableObject {
     /// the server offers one (the compatible stream would render with wrong
     /// colors) and this device can decode it; mpv plays everything else, or
     /// VLC when mpv isn't available.
-    private func loadMedia(_ detail: FileDetail, preservingSelections: Bool) throws {
-        let dolbyVisionStream = nativePlaysDolbyVision && nativeController != nil ? detail.dolbyVision : nil
+    private func loadMedia(_ source: MediaSource, preservingSelections: Bool) throws {
+        let detail: FileDetail?
+        let localURL: URL?
+        switch source {
+        case let .remote(remote): detail = remote; localURL = nil
+        case let .local(url): detail = nil; localURL = url
+        }
+        isPlayingLocalFile = localURL != nil
+        let dolbyVisionStream = nativePlaysDolbyVision && nativeController != nil ? detail?.dolbyVision : nil
         if dolbyVisionStream != nil {
             automaticEngine = .native
         } else {
@@ -757,13 +792,13 @@ final class PlayerCoordinator: ObservableObject {
         switch engine {
         case .native:
             next = nativeController ?? standardController
-            url = try PlayableURLValidator.validate(dolbyVisionStream?.url ?? detail.rawURL)
+            url = try localURL ?? PlayableURLValidator.validate(dolbyVisionStream?.url ?? detail?.rawURL ?? "")
         case .mpv:
             next = resolvedMPVController() ?? standardController
-            url = try PlayableURLValidator.validate(detail.rawURL)
+            url = try localURL ?? PlayableURLValidator.validate(detail?.rawURL ?? "")
         case .vlc:
             next = standardController
-            url = try PlayableURLValidator.validate(detail.rawURL)
+            url = try localURL ?? PlayableURLValidator.validate(detail?.rawURL ?? "")
         }
         if next !== controller {
             controller.stop()
@@ -773,6 +808,22 @@ final class PlayerCoordinator: ObservableObject {
         activeEngine = engine
         controller.replaceCurrentItem(url: url, preservingSelections: preservingSelections)
         monitorEvents(of: controller)
+    }
+
+    /// A downloaded copy of `path` if there is one, otherwise the server's
+    /// file detail and stream.
+    private func mediaSource(for path: String) async throws -> MediaSource {
+        if let local = localFile(for: path) { return .local(local) }
+        return .remote(try await api.get(path: path))
+    }
+
+    private func localFile(for path: String) -> URL? {
+        localMedia?.localFile(for: PlaybackProgressIdentity(baseURL: baseURL.absoluteString, username: username, virtualPath: AListPath.normalize(path)))
+    }
+
+    /// The downloaded copies in `folder`, for when the server can't list it.
+    private func localObjects(in folder: String) -> [AListObject] {
+        localMedia?.localObjects(baseURL: baseURL.absoluteString, username: username, folder: AListPath.normalize(folder)) ?? []
     }
 
     private func resolvedMPVController() -> (any PlayerControlling)? {
@@ -931,7 +982,17 @@ final class PlayerCoordinator: ObservableObject {
         var siblings: [AListObject] = []
 
         while !Task.isCancelled {
-            let page = try await api.list(path: parent, page: pageNumber, perPage: 200)
+            let page: DirectoryPage
+            do {
+                page = try await api.list(path: parent, page: pageNumber, perPage: 200)
+            } catch AListAPIError.unauthorized {
+                throw AListAPIError.unauthorized
+            } catch {
+                // Offline, the folder's downloaded videos still make a queue.
+                let local = localObjects(in: parent)
+                guard isPlayingLocalFile, pageNumber == 1, !local.isEmpty else { throw error }
+                return local.filter(Self.isPlayableMedia).sorted(by: Self.mediaComesBefore)
+            }
             for sibling in page.content {
                 guard let path = normalizedPath(for: sibling, parent: parent), seenPaths.insert(path).inserted else { continue }
                 siblings.append(sibling.withVirtualPath(path))
@@ -999,9 +1060,9 @@ final class PlayerCoordinator: ObservableObject {
         guard let path = currentObject?.virtualPath else { return }
         let selectionToRestore = subtitleSelection
         do {
-            let detail = try await api.get(path: path)
+            let source = try await mediaSource(for: path)
             guard sessionID == session else { return }
-            try loadMedia(detail, preservingSelections: true)
+            try loadMedia(source, preservingSelections: true)
             if position > 0 { await controller.seek(to: position) }
             guard sessionID == session else { return }
             controller.play()

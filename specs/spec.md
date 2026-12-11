@@ -42,7 +42,7 @@ This document is the normative behavior source for the tvOS 17 milestone. The te
 
 ### TVOS-PLAY-001 — Fresh secure playable URL
 
-**Given** a non-directory item is selected, **when** playback begins, **then** the client MUST call `/api/fs/get` for its `virtual_path`, validate the returned `raw_url` as an absolute HTTPS URL, and pass it to the playback controller. Empty, relative, or HTTP URLs MUST produce an unplayable state and MUST NOT downgrade to plaintext. Directory objects MUST be rejected without calling `/api/fs/get`.
+**Given** a non-directory item is selected, **when** playback begins, **then** the client MUST call `/api/fs/get` for its `virtual_path`, validate the returned `raw_url` as an absolute HTTPS URL, and pass it to the playback controller. Empty, relative, or HTTP URLs MUST produce an unplayable state and MUST NOT downgrade to plaintext. Directory objects MUST be rejected without calling `/api/fs/get`. A file with a downloaded copy (TVOS-PLAY-010) plays that copy instead.
 
 ### TVOS-PLAY-002 — One-time URL refresh
 
@@ -75,6 +75,10 @@ This document is the normative behavior source for the tvOS 17 milestone. The te
 ### TVOS-PLAY-009 — Per-video playback engine
 
 **Given** playback of a video, **when** the user opens the player's engine menu, **then** it MUST offer Automatic and each engine this device has: VLC (VLCKit), mpv (MPVKit) and Apple AVPlayer. Automatic MUST play a Dolby Vision stream offered by the server on AVPlayer when the device can decode it, and every other file on mpv (on VLC when the device has no mpv). Choosing an engine MUST reopen the current file on it from the current position and keep the external subtitle selection; the choice MUST persist for that file (keyed like resume progress) across launches, and choosing Automatic MUST forget it. Other files MUST be unaffected. When playback fails, the failure card MUST offer the other engines, and its actions MUST take focus from the transport controls.
+
+### TVOS-PLAY-010 — Downloaded copies (iPhone and iPad)
+
+**Given** the iPhone or iPad app, **when** the user chooses Download on a video (or Download Videos on a folder), **then** the client MUST resolve the file's `raw_url` through `/api/fs/get`, validate it like TVOS-PLAY-001, and download it with a background `URLSession` into Application Support, excluded from backups, together with the subtitle files named after the video. Downloads MUST be kept per account (server URL and username), MUST be pausable and resumable from where they stopped when the server supports ranges, and MUST NOT start when the device has too little free space. **When** a file with a finished copy is played, the player MUST play the local file without calling `/api/fs/get`; if the server can't list the folder, the player MUST offer the downloaded subtitles and queue the downloaded videos of that folder. **When** the session can't be restored because the server is unreachable, the sign-in screen MUST offer the remembered account's downloads, and resume progress MUST be saved under that account. The tvOS and macOS apps keep no downloads.
 
 ## Transport security
 

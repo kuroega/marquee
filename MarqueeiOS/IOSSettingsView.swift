@@ -6,7 +6,9 @@ struct IOSSettingsView: View {
     @ObservedObject var gallery: GalleryViewModel
     @ObservedObject var player: PlayerCoordinator
 
+    @ObservedObject private var downloads = DownloadStore.shared
     @State private var confirmSignOut = false
+    @State private var confirmRemoveDownloads = false
 
     var body: some View {
         Form {
@@ -14,9 +16,15 @@ struct IOSSettingsView: View {
             library
             metadata
             playback
+            downloadSettings
             subtitles
         }
         .navigationTitle("Settings")
+        .confirmationDialog("Delete all downloads?", isPresented: $confirmRemoveDownloads, titleVisibility: .visible) {
+            Button("Delete All Downloads", role: .destructive, action: downloads.removeAll)
+        } message: {
+            Text("Videos stay on the server. Resume points are kept.")
+        }
         .confirmationDialog("Sign out of this server?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive, action: container.logout)
         }
@@ -109,6 +117,19 @@ struct IOSSettingsView: View {
     private var playback: some View {
         Section("Playback") {
             Toggle("Play the next video automatically", isOn: $player.isAutoPlayEnabled)
+        }
+    }
+
+    private var downloadSettings: some View {
+        Section {
+            Toggle("Download over Cellular", isOn: $downloads.allowsCellular)
+            LabeledContent("Storage Used", value: ByteCountFormatter.string(fromByteCount: downloads.usedBytes, countStyle: .file))
+            Button("Delete All Downloads", role: .destructive) { confirmRemoveDownloads = true }
+                .disabled(downloads.visibleItems.isEmpty)
+        } header: {
+            Text("Downloads")
+        } footer: {
+            Text("When this is off, downloads wait for Wi‑Fi.")
         }
     }
 

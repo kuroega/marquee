@@ -7,6 +7,8 @@ struct IOSConnectionView: View {
     let submit: (String, String, String) async -> Void
     let submitOTP: (String) async -> Void
     let retryRecovery: () async -> Void
+    /// Opens the downloaded videos; nil when there are none.
+    var openDownloads: (() -> Void)? = nil
 
     @State private var serverURL = ""
     @State private var username = ""
@@ -46,6 +48,16 @@ struct IOSConnectionView: View {
                         if viewModel.canRetryRecovery {
                             Button("Try Again") { Task { await retryRecovery() } }
                         }
+                    }
+                }
+
+                if let openDownloads {
+                    Section {
+                        Button(action: openDownloads) {
+                            Label("Watch Downloads", systemImage: "arrow.down.circle")
+                        }
+                    } footer: {
+                        Text("Videos downloaded to this device play without a connection.")
                     }
                 }
             }

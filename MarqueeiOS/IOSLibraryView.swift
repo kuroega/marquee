@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Tabs of the signed-in app.
 enum IOSTab: String, Hashable {
-    case gallery, files, recents, settings
+    case gallery, files, recents, downloads, settings
 
     static let storageKey = "com.marquee.ios.tab"
 }
@@ -17,6 +17,7 @@ struct IOSLibraryView: View {
     @ObservedObject var gallery: GalleryViewModel
     @ObservedObject var navigator: GalleryNavigator
     @ObservedObject var player: PlayerCoordinator
+    @EnvironmentObject private var downloads: DownloadStore
 
     @AppStorage(IOSTab.storageKey) private var tab = IOSTab.gallery
 
@@ -38,6 +39,16 @@ struct IOSLibraryView: View {
             }
             .tabItem { Label("Recents", systemImage: "clock") }
             .tag(IOSTab.recents)
+
+            NavigationStack {
+                IOSDownloadsView(
+                    downloads: downloads,
+                    play: { object in Task { await player.play(object: object) } },
+                    showInFiles: { actions.reveal($0) }
+                )
+            }
+            .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
+            .tag(IOSTab.downloads)
 
             NavigationStack {
                 IOSSettingsView(container: container, gallery: gallery, player: player)

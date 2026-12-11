@@ -20,6 +20,58 @@ final class PlayerCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.state, .playing)
     }
 
+    func testDownloadedCopyPlaysWithoutAskingTheServer() async {
+        let log = LockedEventLog()
+        let api = PlayerFakeAPI(details: [], log: log)
+        let player = PlayerFakeController(log: log)
+        let coordinator = makeCoordinator(api: api, player: player)
+        let local = FakeLocalMedia(files: ["/Show/Movie.mkv": URL(fileURLWithPath: "/tmp/downloads/Movie.mkv")])
+        coordinator.localMedia = local
+
+        await coordinator.play(object: object("/Show/Movie.mkv"))
+
+        XCTAssertEqual(log.values, ["replace:file:///tmp/downloads/Movie.mkv"], "a downloaded copy must not call /api/fs/get")
+        XCTAssertEqual(coordinator.state, .playing)
+        XCTAssertTrue(coordinator.isPlayingLocalFile)
+        let gets = await api.getPaths
+        XCTAssertTrue(gets.isEmpty)
+    }
+
+    func testOfflineDownloadedCopyUsesItsDownloadedSubtitlesAndNextEpisode() async throws {
+        let api = PlayerFakeAPI(details: [], listFailures: 100)
+        let player = PlayerFakeController()
+        let coordinator = makeCoordinator(api: api, player: player)
+        let local = FakeLocalMedia(files: [
+            "/Show/Movie.mkv": URL(fileURLWithPath: "/tmp/downloads/a/Movie.mkv"),
+            "/Show/Movie.en.srt": URL(fileURLWithPath: "/tmp/downloads/a/Movie.en.srt"),
+            "/Show/Movie.part2.mkv": URL(fileURLWithPath: "/tmp/downloads/b/Movie.part2.mkv"),
+        ])
+        coordinator.localMedia = local
+
+        await coordinator.play(object: object("/Show/Movie.mkv"))
+        try await waitUntil { coordinator.subtitleSelection == .external(fileID: "/Show/Movie.en.srt") }
+        XCTAssertEqual(coordinator.externalSubtitleDiscoveryState, .loaded)
+        XCTAssertEqual(coordinator.subtitleOverlay.cues.map(\.text), ["Native SRT subtitle"])
+
+        coordinator.loadSiblingMedia()
+        try await waitUntil { coordinator.siblingMediaState == .loaded }
+        XCTAssertEqual(coordinator.siblingMedia.compactMap(\.virtualPath), ["/Show/Movie.mkv", "/Show/Movie.part2.mkv"])
+    }
+
+    func testStreamedFileDoesNotFallBackToDownloadsWhenTheFolderFailsToList() async throws {
+        let api = PlayerFakeAPI(details: [detail(url: "https://media.example/Movie.mkv", path: "/Show/Movie.mkv")], listFailures: 100)
+        let coordinator = makeCoordinator(api: api, player: PlayerFakeController())
+        let local = FakeLocalMedia(files: ["/Show/Movie.en.srt": URL(fileURLWithPath: "/tmp/downloads/a/Movie.en.srt")])
+        coordinator.localMedia = local
+
+        await coordinator.play(object: object("/Show/Movie.mkv"))
+        try await waitUntil {
+            if case .failed = coordinator.externalSubtitleDiscoveryState { return true }
+            return false
+        }
+        XCTAssertFalse(coordinator.isPlayingLocalFile)
+    }
+
     func testDolbyVisionStreamPlaysOnNativePlayerAndLaterFilesSwitchBack() async {
         let api = PlayerFakeAPI(details: [dolbyVisionDetail(), detail(url: "https://media.example/plain.mp4", path: "/plain.mp4")])
         let vlc = PlayerFakeController()
@@ -1291,6 +1343,22 @@ final class PlayerCoordinatorTests: XCTestCase {
                 throw AListAPIError.transport(message: "Timed out waiting for player state")
             }
             try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+/// Downloaded copies keyed by virtual path, for the signed-in test account.
+@MainActor
+private final class FakeLocalMedia: LocalMediaProviding {
+    let files: [String: URL]
+
+    init(files: [String: URL]) { self.files = files }
+
+    func localFile(for identity: PlaybackProgressIdentity) -> URL? { files[identity.virtualPath] }
+
+    func localObjects(baseURL: String, username: String, folder: String) -> [AListObject] {
+        files.keys.filter { AListPath.parent(of: $0) == folder }.map { path in
+            AListObject(virtualPath: path, name: URL(fileURLWithPath: path).lastPathComponent, isDirectory: false)
         }
     }
 }

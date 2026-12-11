@@ -53,6 +53,7 @@ private struct IOSFolderView: View {
     let folder: String
 
     @Environment(\.iosActions) private var actions
+    @EnvironmentObject private var downloads: DownloadStore
 
     private var isCurrent: Bool { browser.path == folder }
 
@@ -155,6 +156,7 @@ private struct IOSFolderView: View {
             }
             Spacer(minLength: 8)
             if !item.isDirectory, item.fileType == .video, let path = item.virtualPath {
+                IOSDownloadBadge(path: path)
                 statusMark(path)
             }
             if item.isDirectory {
@@ -192,6 +194,9 @@ private struct IOSFolderView: View {
                     Button { gallery.toggleRoot(path) } label: { Label("Add to Library", systemImage: "film.stack") }
                 }
                 exclusionButton(path)
+                Button { downloads.downloadVideos(inFolder: path) } label: {
+                    Label("Download Videos", systemImage: "arrow.down.circle")
+                }
             }
         } else {
             Button { browser.open(item) } label: {
@@ -199,6 +204,9 @@ private struct IOSFolderView: View {
             }
             if let path = item.virtualPath, gallery.catalog.title(forPath: path) != nil {
                 Button { gallery.reveal(path: path) } label: { Label("Show in Gallery", systemImage: "film") }
+            }
+            if item.fileType == .video {
+                IOSDownloadMenuItems(object: item)
             }
             if item.fileType == .video, let path = item.virtualPath {
                 exclusionButton(path)
@@ -229,6 +237,11 @@ private struct IOSFolderView: View {
             }
             Button(action: browser.refresh) { Label("Refresh", systemImage: "arrow.clockwise") }
                 .disabled(browser.isRefreshing)
+            if browser.items.contains(where: { !$0.isDirectory && $0.fileType == .video }) {
+                Button { downloads.downloadVideos(inFolder: folder) } label: {
+                    Label("Download Videos in Folder", systemImage: "arrow.down.circle")
+                }
+            }
             Picker("Sort By", selection: Binding(
                 get: { browser.sortCriterion },
                 set: { browser.setSort(criterion: $0, ascending: browser.isSortAscending) }
