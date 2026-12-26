@@ -61,6 +61,20 @@ actor FixtureAListAPI: AListAPI {
     }
 }
 
+/// Online subtitles without the network, one file per searched language.
+struct FixtureOnlineSubtitles: OnlineSubtitleProviding {
+    func search(_ query: OnlineSubtitleQuery, service: OnlineSubtitleService, access: SubtitleServiceAccess) async throws -> [OnlineSubtitle] {
+        guard service == .openSubtitles else { return [] }
+        return query.languages.enumerated().map { index, code in
+            OnlineSubtitle(reference: .openSubtitles(fileID: index + 1), title: "\(query.title).online.\(code).srt", language: SubtitleLanguage.title(for: code), format: "SRT", downloads: 1_200)
+        }
+    }
+
+    func download(_ subtitle: OnlineSubtitle, access: SubtitleServiceAccess) async throws -> SubtitleFile {
+        SubtitleFile(name: subtitle.title, data: Data("1\n00:00:40,000 --> 00:01:50,000\n<i>Downloaded subtitle</i>\n".utf8))
+    }
+}
+
 enum FixtureSubtitleDataLoader {
     static func load(from url: URL) async throws -> Data {
         switch url.lastPathComponent {

@@ -1,6 +1,6 @@
 import Foundation
 
-actor AListClient: AListAPI {
+actor AListClient: AListAPI, SubtitleGateway {
     private let baseURL: URL
     private let clientID: String
     private let tokenProvider: @Sendable () -> String?
@@ -62,6 +62,23 @@ actor AListClient: AListAPI {
         _ = try await envelope(path: "/api/fs/rename", method: "POST", bodyData: bodyData, authenticated: true) as APIEnvelope<EmptyPayload>
     }
 
+    func subtitleServices() async throws -> [OnlineSubtitleService] {
+        let reply: SubtitleServicesReply = try await send(path: "/api/subtitles/services", method: "GET", bodyData: nil, authenticated: true)
+        return reply.services.compactMap(OnlineSubtitleService.init(serverName:))
+    }
+
+    func callSubtitleService(_ service: OnlineSubtitleService, path: String, percentEncodedQuery: String?, body: Data?) async throws -> SubtitleServiceReply {
+        let envelope: APIEnvelope<SubtitleCallReply> = try await envelope(
+            path: "/api/subtitles/\(service.serverName)/\(path)",
+            percentEncodedQuery: percentEncodedQuery,
+            method: body == nil ? "GET" : "POST",
+            bodyData: body,
+            authenticated: true
+        )
+        guard let reply = envelope.data else { throw AListAPIError.invalidResponse }
+        return SubtitleServiceReply(data: Data(reply.body.utf8), status: reply.status, retryAfter: reply.retryAfter, file: reply.file.map { SubtitleFile(name: reply.name ?? "Subtitle.srt", data: $0) })
+    }
+
     private func send<Response: Decodable, Body: Encodable>(
         path: String,
         method: String,
@@ -93,12 +110,14 @@ actor AListClient: AListAPI {
     /// A successful reply's envelope, whose `data` may be empty.
     private func envelope<Response: Decodable>(
         path: String,
+        percentEncodedQuery: String? = nil,
         method: String,
         bodyData: Data?,
         authenticated: Bool
     ) async throws -> APIEnvelope<Response> {
         let request = try makeRequest(
             path: path,
+            percentEncodedQuery: percentEncodedQuery,
             method: method,
             bodyData: bodyData,
             authenticated: authenticated
@@ -140,6 +159,7 @@ actor AListClient: AListAPI {
 
     private func makeRequest(
         path: String,
+        percentEncodedQuery: String?,
         method: String,
         bodyData: Data?,
         authenticated: Bool
@@ -155,7 +175,7 @@ actor AListClient: AListAPI {
         components.path = "/" + ([prefix, path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))]
             .filter { !$0.isEmpty }
             .joined(separator: "/"))
-        components.query = nil
+        components.percentEncodedQuery = percentEncodedQuery
         components.fragment = nil
         guard let url = components.url else {
             throw AListAPIError.invalidServerURL
@@ -188,5 +208,21 @@ actor AListClient: AListAPI {
         default:
             return message.isEmpty ? nil : .server(code: code, message: message)
         }
+    }
+}
+
+private struct SubtitleServicesReply: Decodable { let services: [String] }
+
+private struct SubtitleCallReply: Decodable {
+    let status: Int
+    let body: String
+    let retryAfter: Int?
+    let name: String?
+    /// Base64 in the reply.
+    let file: Data?
+
+    enum CodingKeys: String, CodingKey {
+        case status, body, name, file
+        case retryAfter = "retry_after"
     }
 }

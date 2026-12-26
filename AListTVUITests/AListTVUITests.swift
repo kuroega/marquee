@@ -545,6 +545,100 @@ final class AListTVUITests: XCTestCase {
         assertDialogSelection("Unrelated.ass", file: #file, line: #line)
     }
 
+    func testFindSubtitlesOnlineJourney() {
+        openFixturePlayer()
+        focusAndSelect(app.buttons["player.subtitles"], direction: .right)
+        let find = app.buttons["player.find-subtitles"]
+        XCTAssertTrue(find.waitForExistence(timeout: 3))
+        focusAndSelect(find, direction: .up)
+
+        // Opening the panel searches for the video straight away.
+        let results = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.online-subtitles.result.'"))
+        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+        waitForFocus(app.buttons["player.online-subtitles.search"])
+        attachScreenshot(named: "find-subtitles")
+
+        // Another language adds its results once the page closes.
+        let languages = app.buttons["player.online-subtitles.languages"]
+        focusSpatially(languages)
+        remote.press(.select)
+        let japanese = app.buttons["player.online-subtitles.language.ja"]
+        XCTAssertTrue(japanese.waitForExistence(timeout: 3))
+        let wasSelected = japanese.value as? String == "selected"
+        focus(japanese, direction: .down)
+        if !wasSelected { remote.press(.select) }
+        XCTAssertEqual(japanese.value as? String, "selected")
+        attachScreenshot(named: "subtitle-languages")
+        remote.press(.menu)
+        waitForFocus(languages)
+        XCTAssertTrue((languages.value as? String ?? "").contains("Japanese"))
+
+        // The keyboard survives playback ticks, and Menu only closes it.
+        let query = app.textFields["player.online-subtitles.query"]
+        focusSpatially(query)
+        remote.press(.select)
+        sleep(4)
+        attachScreenshot(named: "subtitle-keyboard")
+        remote.press(.menu)
+        waitForFocus(query)
+
+        let result = results.matching(NSPredicate(format: "label CONTAINS '.ja.srt'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 3))
+        focus(result, direction: .down)
+        remote.press(.select)
+
+        // Back on the Subtitles panel, with the download selected and shown.
+        let offset = app.descendants(matching: .any)["player.subtitle-offset"]
+        XCTAssertTrue(offset.waitForExistence(timeout: 3), app.debugDescription)
+        assertDialogSelection(".ja.srt", file: #file, line: #line)
+        attachScreenshot(named: "subtitle-downloaded")
+    }
+
+    func testFindSubtitlesOnlineFromGallery() {
+        login(username: "alice", openBrowse: false)
+        XCTAssertTrue(app.staticTexts["Un-indexed"].waitForExistence(timeout: 5))
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'gallery.title.' AND hasFocus == true")).firstMatch
+        for _ in 0..<6 where !card.exists {
+            remote.press(.down)
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        focusSpatially(app.buttons["gallery.title.Shows"])
+        remote.press(.select)
+        let episode = app.buttons["gallery.detail.episode.1.4"]
+        XCTAssertTrue(episode.waitForExistence(timeout: 5))
+        focusSpatially(episode)
+        remote.press(.select)
+
+        focusAndSelect(app.buttons["player.subtitles"].waited(), direction: .right)
+        focusAndSelect(app.buttons["player.find-subtitles"].waited(), direction: .up)
+        // The episode being played is what gets searched for.
+        XCTAssertEqual(app.textFields["player.online-subtitles.query"].waited().value as? String, "Shows S01E04")
+        let result = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.online-subtitles.result.'")).firstMatch.waited()
+        waitForFocus(app.buttons["player.online-subtitles.search"])
+        focus(result, direction: .down)
+        remote.press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)["player.subtitle-offset"].waitForExistence(timeout: 3))
+        assertDialogSelection("Shows.online.", file: #file, line: #line)
+        XCTAssertTrue(app.staticTexts["Downloaded subtitle"].exists, "the subtitle shows at once")
+        attachScreenshot(named: "gallery-subtitle-downloaded")
+    }
+
+    func testSubtitleServiceKeyJourney() {
+        openFixturePlayer()
+        focusAndSelect(app.buttons["player.subtitles"], direction: .right)
+        focusAndSelect(app.buttons["player.find-subtitles"], direction: .up)
+        waitForFocus(app.buttons["player.online-subtitles.search"])
+        focusSpatially(app.buttons["player.online-subtitles.services"])
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["Assrt"].waitForExistence(timeout: 3))
+        attachScreenshot(named: "subtitle-services")
+        // Menu steps back one page at a time.
+        remote.press(.menu)
+        waitForFocus(app.buttons["player.online-subtitles.services"])
+        remote.press(.menu)
+        waitForFocus(app.buttons["player.find-subtitles"])
+    }
+
     func testSubtitleAppearanceJourney() {
         openFixturePlayer()
         let subtitles = app.buttons["player.subtitles"]
@@ -628,9 +722,6 @@ final class AListTVUITests: XCTestCase {
     }
     func testSkipOpeningAndEndingJourney() {
         openFixturePlayer()
-        // The down press in openFixturePlayer can open the folder shelf,
-        // which hides the transport row.
-        if app.buttons["player.cover-flow"].exists { remote.press(.menu) }
         let skip = app.buttons["player.skip-segments"]
         if !skip.waitForExistence(timeout: 1) { remote.press(.up) }
         XCTAssertTrue(skip.waitForExistence(timeout: 3))
@@ -717,8 +808,24 @@ final class AListTVUITests: XCTestCase {
         XCTAssertTrue(video.waitForExistence(timeout: 3))
         focusAndSelect(video, direction: .right)
         XCTAssertTrue(app.buttons["player.seek-backward-10"].waitForExistence(timeout: 3))
-        remote.press(.up)
-        remote.press(.down)
+        revealTransport()
+    }
+
+    /// The controls hide after three seconds of playback, and a Down press on
+    /// the bare video opens the folder shelf, so look before pressing.
+    private func revealTransport() {
+        let playPause = app.buttons["player.play-pause"]
+        for _ in 0..<5 {
+            if app.buttons["player.cover-flow"].exists {
+                remote.press(.menu)
+            } else if playPause.exists, playPause.hasFocus {
+                return
+            } else {
+                remote.press(playPause.exists ? .down : .up)
+            }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        XCTAssertTrue(playPause.exists, "The transport controls should be showing")
     }
 
     /// Signs in, checks the app lands on Gallery, then opens Files › Browse
@@ -855,5 +962,12 @@ final class AListTVUITests: XCTestCase {
     private func waitForPlaybackLabel(_ label: String, element: XCUIElement) {
         let playbackState = expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: element)
         wait(for: [playbackState], timeout: 3)
+    }
+}
+
+private extension XCUIElement {
+    func waited(_ timeout: TimeInterval = 5) -> XCUIElement {
+        XCTAssertTrue(waitForExistence(timeout: timeout), "\(self) never appeared")
+        return self
     }
 }

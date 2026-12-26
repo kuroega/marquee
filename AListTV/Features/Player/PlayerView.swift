@@ -200,8 +200,8 @@ struct FixturePlayerContainerView: View {
 #endif
 
 private struct ImmersivePlaybackStage<VideoContent: View>: View {
-    private enum FocusTarget: Hashable { case surface, close, playPause, rewind, timeline, forward, subtitles, audio, skipSegments, autoplay, engine, diagnostics, failureAction, panel, panelItem, appearance, appearanceFont, appearanceReset, appearanceBack, resume, startOver, coverFlow }
-    private enum PresentedPanel: Equatable { case subtitles, audio, subtitleAppearance, skipSegments, engine }
+    private enum FocusTarget: Hashable { case surface, close, playPause, rewind, timeline, forward, subtitles, audio, skipSegments, autoplay, engine, diagnostics, failureAction, panel, panelItem, onlineSubtitles, appearance, appearanceFont, appearanceReset, appearanceBack, resume, startOver, coverFlow }
+    private enum PresentedPanel: Equatable { case subtitles, onlineSubtitles, audio, subtitleAppearance, skipSegments, engine }
 
     @ObservedObject var coordinator: PlayerCoordinator
     let exitRequestID: Int
@@ -243,10 +243,6 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
 
     private var isTuningSubtitles: Bool { presentedPanel == .subtitles }
 
-    private var hasSubtitleOptions: Bool {
-        !embeddedSubtitleTracks.isEmpty || !coordinator.externalSubtitles.isEmpty || coordinator.externalSubtitleDiscoveryState != .loaded
-    }
-
     var body: some View {
         ZStack {
             Color.black
@@ -259,7 +255,9 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                 onPanEnded: handleTouchPanEnded,
                 interceptsDirectional: !chromeVisible && presentedPanel == nil && diagnostics == nil && !isCoverFlowVisible,
                 interceptsSelect: shouldInterceptSelect,
-                interceptsPlayPause: !chromeVisible && presentedPanel == nil && diagnostics == nil && coordinator.resumePrompt == nil
+                interceptsPlayPause: !chromeVisible && presentedPanel == nil && diagnostics == nil && coordinator.resumePrompt == nil,
+                // Taking it back on a playback tick would close the keyboard.
+                holdsFirstResponder: presentedPanel != .onlineSubtitles
             )
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
@@ -302,6 +300,9 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                 if panel == .subtitleAppearance {
                     subtitleAppearancePanel
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else if panel == .onlineSubtitles {
+                    OnlineSubtitlePanel(coordinator: coordinator, search: coordinator.onlineSubtitles, close: closeOnlineSubtitles)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
                 } else if panel == .skipSegments {
                     skipSegmentsPanel
                         .transition(.opacity.combined(with: .move(edge: .trailing)))
@@ -515,12 +516,11 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
 
                 Spacer(minLength: 20)
 
-                if hasSubtitleOptions {
-                    Button(action: { openPanel(.subtitles) }) { Label("Subtitles", systemImage: isOffSelected ? "captions.bubble" : "captions.bubble.fill") }
-                        .buttonStyle(GlassIconButtonStyle(isActive: !isOffSelected))
-                        .focused($focus, equals: .subtitles)
-                        .accessibilityIdentifier("player.subtitles")
-                }
+                // Always there: a video without subtitles can search for some.
+                Button(action: { openPanel(.subtitles) }) { Label("Subtitles", systemImage: isOffSelected ? "captions.bubble" : "captions.bubble.fill") }
+                    .buttonStyle(GlassIconButtonStyle(isActive: !isOffSelected))
+                    .focused($focus, equals: .subtitles)
+                    .accessibilityIdentifier("player.subtitles")
                 if audioTracks.count > 1 {
                     Button(action: { openPanel(.audio) }) { Label("Audio", systemImage: "speaker.wave.2.fill") }
                         .focused($focus, equals: .audio)
@@ -668,6 +668,18 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     if isSubtitles {
+                        Button { presentedPanel = .onlineSubtitles } label: {
+                            PanelRowLabel(
+                                icon: "magnifyingglass",
+                                title: "Find Subtitles Online",
+                                detail: "Search and download SRT or ASS files",
+                                trailingIcon: "chevron.right"
+                            )
+                        }
+                        .buttonStyle(RowButtonStyle())
+                        .focused($focus, equals: .onlineSubtitles)
+                        .accessibilityIdentifier("player.find-subtitles")
+
                         Button {
                             presentedPanel = .subtitleAppearance
                             focus = .appearanceFont
@@ -711,7 +723,7 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                             .padding(.vertical, 18)
                         }
                         ForEach(coordinator.externalSubtitles) { option in
-                            trackRow(title: option.title, detail: "External file", selected: isExternalSubtitleSelected(option.id)) {
+                            trackRow(title: option.title, detail: option.localURL == nil ? "External file" : "Downloaded", selected: isExternalSubtitleSelected(option.id)) {
                                 Task { await coordinator.selectSubtitle(.external(fileID: option.id)) }
                                 dismissPanel()
                             }
@@ -732,8 +744,11 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                     }
                 }
                 .padding(.vertical, 8)
+                // Clipped, so rows don't scroll over the header; the padding
+                // leaves a focused row room to grow.
+                .padding(.horizontal, 20)
             }
-            .scrollClipDisabled()
+            .padding(.horizontal, -20)
         }
         .padding(44)
         .frame(width: 780)
@@ -1103,7 +1118,7 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
 
     private func trackRow(title: String, detail: String?, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            PanelRowLabel(icon: selected ? "checkmark" : nil, title: title, detail: detail, trailingIcon: nil, reservesIconSpace: true)
+            PanelRowLabel(icon: selected ? "checkmark" : nil, title: title, detail: detail, trailingIcon: nil, reservesIconSpace: true, titleTruncation: .middle)
         }
         .buttonStyle(RowButtonStyle())
         // The selected row carries `.panel`, so opening a panel lands on it.
@@ -1402,6 +1417,12 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
         focus = .appearance
     }
 
+    private func closeOnlineSubtitles(showsDownload: Bool) {
+        presentedPanel = .subtitles
+        // A new subtitle's row, next to the timing controls it may need.
+        focus = showsDownload ? .panel : .onlineSubtitles
+    }
+
     private func dismissPanel() {
         let target: FocusTarget = switch presentedPanel {
         case .audio: .audio
@@ -1424,6 +1445,15 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
 
         if isCoverFlowVisible {
             closeCoverFlow()
+            return
+        }
+
+        if presentedPanel == .onlineSubtitles {
+            if coordinator.onlineSubtitles.page == .results {
+                closeOnlineSubtitles(showsDownload: false)
+            } else {
+                coordinator.onlineSubtitles.page = .results
+            }
             return
         }
 
@@ -1535,12 +1565,14 @@ private struct SkipFeedbackView: View {
     }
 }
 
-private struct PanelRowLabel: View {
+struct PanelRowLabel: View {
     let icon: String?
     let title: String
     let detail: String?
     let trailingIcon: String?
     var reservesIconSpace = false
+    /// Subtitle files differ at the end of their names, so those are cut in the middle.
+    var titleTruncation: Text.TruncationMode = .tail
     @Environment(\.rowIsFocused) private var isFocused
 
     var body: some View {
@@ -1554,7 +1586,7 @@ private struct PanelRowLabel: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 // Long names (e.g. subtitle files) scroll into view while focused.
-                MarqueeText(text: title, font: .system(size: 29, weight: .semibold), isActive: isFocused)
+                MarqueeText(text: title, font: .system(size: 29, weight: .semibold), isActive: isFocused, truncation: titleTruncation)
                 if let detail {
                     Text(detail)
                         .font(.system(size: 22, weight: .medium))
@@ -1695,6 +1727,7 @@ private struct MenuKeyCommandCapture: NSViewRepresentable {
     let interceptsDirectional: Bool
     let interceptsSelect: Bool
     let interceptsPlayPause: Bool
+    let holdsFirstResponder: Bool
 
     func makeNSView(context: Context) -> KeyMonitorView {
         let view = KeyMonitorView()
@@ -1774,6 +1807,7 @@ private struct MenuKeyCommandCapture: UIViewControllerRepresentable {
     let interceptsDirectional: Bool
     let interceptsSelect: Bool
     let interceptsPlayPause: Bool
+    let holdsFirstResponder: Bool
 
     func makeUIViewController(context: Context) -> MenuKeyCommandController {
         MenuKeyCommandController(
@@ -1785,7 +1819,8 @@ private struct MenuKeyCommandCapture: UIViewControllerRepresentable {
             onPanEnded: onPanEnded,
             interceptsDirectional: interceptsDirectional,
             interceptsSelect: interceptsSelect,
-            interceptsPlayPause: interceptsPlayPause
+            interceptsPlayPause: interceptsPlayPause,
+            holdsFirstResponder: holdsFirstResponder
         )
     }
 
@@ -1799,6 +1834,7 @@ private struct MenuKeyCommandCapture: UIViewControllerRepresentable {
         controller.interceptsDirectional = interceptsDirectional
         controller.interceptsSelect = interceptsSelect
         controller.interceptsPlayPause = interceptsPlayPause
+        controller.holdsFirstResponder = holdsFirstResponder
         controller.installPanGestureRecognizer()
         controller.claimFirstResponder()
     }
@@ -1814,9 +1850,10 @@ private final class MenuKeyCommandController: UIViewController {
     var interceptsDirectional: Bool
     var interceptsSelect: Bool
     var interceptsPlayPause: Bool
+    var holdsFirstResponder: Bool
     private var panGestureRecognizer: UIPanGestureRecognizer?
 
-    init(onMenu: @escaping () -> Void, onDirectional: @escaping (MoveCommandDirection) -> Void, onSelect: @escaping () -> Void, onPlayPause: @escaping () -> Void, onPanChanged: @escaping (CGPoint) -> Void, onPanEnded: @escaping (CGPoint) -> Void, interceptsDirectional: Bool, interceptsSelect: Bool, interceptsPlayPause: Bool) {
+    init(onMenu: @escaping () -> Void, onDirectional: @escaping (MoveCommandDirection) -> Void, onSelect: @escaping () -> Void, onPlayPause: @escaping () -> Void, onPanChanged: @escaping (CGPoint) -> Void, onPanEnded: @escaping (CGPoint) -> Void, interceptsDirectional: Bool, interceptsSelect: Bool, interceptsPlayPause: Bool, holdsFirstResponder: Bool) {
         self.onMenu = onMenu
         self.onDirectional = onDirectional
         self.onSelect = onSelect
@@ -1826,6 +1863,7 @@ private final class MenuKeyCommandController: UIViewController {
         self.interceptsDirectional = interceptsDirectional
         self.interceptsSelect = interceptsSelect
         self.interceptsPlayPause = interceptsPlayPause
+        self.holdsFirstResponder = holdsFirstResponder
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -1896,7 +1934,7 @@ private final class MenuKeyCommandController: UIViewController {
     }
 
     func claimFirstResponder() {
-        guard view.window != nil else { return }
+        guard holdsFirstResponder, view.window != nil else { return }
         becomeFirstResponder()
     }
 

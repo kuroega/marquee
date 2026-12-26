@@ -17,6 +17,7 @@ Marquee turns the files on your AList server into a library you can browse from 
 - Xcode with the tvOS 17+ SDK
 - An AList v3 server. Release builds accept only HTTPS. Debug builds also allow HTTP on private/local addresses for testing.
 - A TMDB API key for Gallery metadata (optional, but Gallery is empty without it)
+- An [OpenSubtitles](https://www.opensubtitles.com) API key or an [Assrt](https://assrt.net) API token to search subtitles online (optional, both free). Type it in the player under *Subtitles › Find Subtitles Online › Services*, or build it in with `Config/Subtitles.local.plist.example`. An AList server built from [`tvos-server`](https://github.com/kuroega/alist/tree/tvos-server) can keep the keys for every device instead: an admin adds them under *Settings › Global*
 
 ## Getting started
 
@@ -102,6 +103,7 @@ Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) co
 - [VLCKit](https://code.videolan.org/videolan/VLCKit), the default media playback engine (LGPL-2.1)
 - [MPVKit](https://github.com/mpvkit/MPVKit), the libmpv/FFmpeg build behind the mpv engine (LGPL-3.0 build)
 - [TMDB](https://www.themoviedb.org), which supplies the metadata and artwork. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- [OpenSubtitles](https://www.opensubtitles.com) and [Assrt](https://assrt.net), the services behind the online subtitle search.
 
 ## License
 

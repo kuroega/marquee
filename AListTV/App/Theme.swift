@@ -166,6 +166,8 @@ struct MarqueeText: View {
     let text: String
     let font: Font
     let isActive: Bool
+    /// Where the text is cut while it isn't scrolling.
+    var truncation: Text.TruncationMode = .tail
 
     @State private var availableWidth: CGFloat = 0
     @State private var fullWidth: CGFloat = 0
@@ -181,6 +183,7 @@ struct MarqueeText: View {
         Text(text)
             .font(font)
             .lineLimit(1)
+            .truncationMode(truncation)
             .opacity(isScrolling ? 0 : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }

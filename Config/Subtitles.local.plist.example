@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Optional. Copy to AListTV/Resources/Subtitles.local.plist (git-ignored) to
+     build subtitle service keys into the app, so viewers don't have to type
+     them in the player. Remove the entry of a service you don't use. -->
+<plist version="1.0">
+<dict>
+	<key>OpenSubtitlesAPIKey</key>
+	<string></string>
+	<key>AssrtToken</key>
+	<string></string>
+</dict>
+</plist>
