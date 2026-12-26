@@ -32,6 +32,8 @@ final class AppContainer: ObservableObject {
     private let mpvControllerFactory: (@MainActor () -> any PlayerControlling)?
     private let subtitleDataLoader: @Sendable (URL) async throws -> Data
     private let subtitleAppearanceStore: SubtitleAppearanceStore
+    private let makeOnlineSubtitles: @MainActor ((any SubtitleGateway)?) -> OnlineSubtitleSearch
+    private let downloadedSubtitleStore: DownloadedSubtitleStore
     private let playbackProgressStore: PlaybackProgressStore
     private let playbackSettingsStore: PlaybackSettingsStore
     private let recentItemsStore: RecentItemsStore
@@ -62,6 +64,8 @@ final class AppContainer: ObservableObject {
         var tmdbAPIKey = TMDBConfiguration.apiKey()
         var galleryCacheDirectory: URL?
         var topShelf = TopShelfWatchingStore.shared()
+        var makeOnlineSubtitles: @MainActor ((any SubtitleGateway)?) -> OnlineSubtitleSearch = { OnlineSubtitleSearch(gateway: $0) }
+        var downloadedSubtitleStore = DownloadedSubtitleStore()
 
 #if DEBUG
         if arguments.contains("ui-testing") {
@@ -85,6 +89,15 @@ final class AppContainer: ObservableObject {
             tmdbAPIKey = nil
             galleryCacheDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("gallery-ui-testing-\(UUID().uuidString)")
             topShelf = nil
+            let subtitleKeys = InMemoryCredentialStore()
+            makeOnlineSubtitles = { _ in
+                OnlineSubtitleSearch(
+                    provider: FixtureOnlineSubtitles(),
+                    keys: SubtitleServiceKeys(store: { $0 == .assrt ? subtitleKeys : InMemoryCredentialStore() }, builtIn: [.openSubtitles: "fixture"]),
+                    languageStore: SubtitleLanguageStore(defaults: defaults)
+                )
+            }
+            downloadedSubtitleStore = DownloadedSubtitleStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("subtitles-ui-testing-\(UUID().uuidString)"))
         } else {
             let sessionStore = SessionCredentialStore(backing: KeychainCredentialStore())
             credentialStore = sessionStore
@@ -130,6 +143,8 @@ final class AppContainer: ObservableObject {
         self.mpvControllerFactory = mpvControllerFactory
         self.subtitleDataLoader = subtitleDataLoader
         self.subtitleAppearanceStore = subtitleAppearanceStore
+        self.makeOnlineSubtitles = makeOnlineSubtitles
+        self.downloadedSubtitleStore = downloadedSubtitleStore
         self.playbackProgressStore = playbackProgressStore
         self.playbackSettingsStore = playbackSettingsStore
         self.recentItemsStore = recentItemsStore
@@ -315,6 +330,8 @@ final class AppContainer: ObservableObject {
             subtitleAppearanceStore: subtitleAppearanceStore,
             playbackSettingsStore: playbackSettingsStore,
             skipSegmentsStore: SkipSegmentsStore(defaults: appStorage),
+            onlineSubtitles: makeOnlineSubtitles(api as? any SubtitleGateway),
+            downloadedSubtitleStore: downloadedSubtitleStore,
             baseURL: connection.baseURL,
             username: connection.username,
             onUnauthorized: onUnauthorized,

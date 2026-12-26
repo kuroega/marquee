@@ -40,6 +40,8 @@ struct ExternalSubtitleOption: Identifiable, Equatable, Sendable {
     let id: String
     let virtualPath: String
     let title: String
+    /// The file of a subtitle downloaded from an online service.
+    var localURL: URL? = nil
 }
 
 struct PlaybackResumePrompt: Equatable, Sendable {

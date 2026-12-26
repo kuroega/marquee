@@ -11,6 +11,9 @@ xcuserdata/
 # Local TMDB credential bundled into the app (see Config/TMDB.local.plist.example)
 /AListTV/Resources/TMDB.local.plist
 
+# Local subtitle service keys (see Config/Subtitles.local.plist.example)
+/AListTV/Resources/Subtitles.local.plist
+
 # Local device install scripts
 /scripts/install-*.fish
 

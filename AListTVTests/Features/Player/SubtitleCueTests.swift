@@ -16,6 +16,26 @@ final class SubtitleCueTests: XCTestCase {
         XCTAssertEqual(cues.map(\.text), ["Hello,\nworld"])
     }
 
+    func testReadsChineseEncodingsAndUTF16() throws {
+        func encoding(_ value: CFStringEncodings) -> String.Encoding {
+            String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(value.rawValue)))
+        }
+        let simplified = "1\n00:00:01,000 --> 00:00:03,000\n我们还没有准备好，请再等一会儿。\n\n2\n00:00:04,000 --> 00:00:05,000\n你说什么？这是不可能的！"
+        let traditional = "1\n00:00:01,000 --> 00:00:03,000\n我們還沒有準備好，請再等一會兒。\n\n2\n00:00:04,000 --> 00:00:05,000\n你說什麼？這是不可能的！"
+        for (text, encoding) in [(simplified, encoding(.GB_18030_2000)), (traditional, encoding(.big5)), (simplified, .utf16)] {
+            XCTAssertEqual(SubtitleCueParser.decode(try XCTUnwrap(text.data(using: encoding))).trimmingCharacters(in: ["\u{FEFF}"]), text)
+        }
+        // One damaged byte must not turn a UTF-8 file into another encoding.
+        XCTAssertTrue(SubtitleCueParser.decode(Data(simplified.utf8) + [0xFF]).contains("我们还没有准备好"))
+    }
+
+    func testDropsMarkupAndDrawings() throws {
+        let srt = "1\n00:00:01,000 --> 00:00:03,000\n{\\an8}<i>Hello</i> <font color=\"#fff\">3 < 4</font>"
+        XCTAssertEqual(try SubtitleCueParser.parse(data: Data(srt.utf8), fileName: "a.srt").map(\.text), ["Hello 3 < 4"])
+        let ass = "[Events]\nDialogue: 0,0:00:01.00,0:00:03.50,Default,,0,0,0,,{\\pos(1,2)\\p1}m 0 0 l 100 0\nDialogue: 0,0:00:01.00,0:00:03.50,Default,,0,0,0,,{\\pos(1,2)}Words"
+        XCTAssertEqual(try SubtitleCueParser.parse(data: Data(ass.utf8), fileName: "a.ass").map(\.text), ["Words"])
+    }
+
     @MainActor
     func testOverlayOffsetShiftsCuesAtTheCurrentTime() {
         let overlay = SubtitleOverlayModel()

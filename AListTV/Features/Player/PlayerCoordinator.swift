@@ -63,6 +63,7 @@ final class PlayerCoordinator: ObservableObject {
     /// A short note that the opening was just skipped.
     @Published private(set) var skipFeedback: String?
     let subtitleOverlay = SubtitleOverlayModel()
+    let onlineSubtitles: OnlineSubtitleSearch
 
     /// The player for the current file: `standardController` (VLC), mpv, or
     /// the native AVPlayer, as the file's engine choice resolves.
@@ -108,6 +109,7 @@ final class PlayerCoordinator: ObservableObject {
     private let subtitleAppearanceStore: SubtitleAppearanceStore
     private let playbackSettingsStore: PlaybackSettingsStore
     private let skipSegmentsStore: SkipSegmentsStore
+    private let downloadedSubtitleStore: DownloadedSubtitleStore
     private let baseURL: URL
     private let username: String
     private let onUnauthorized: @MainActor () async -> Void
@@ -169,6 +171,8 @@ final class PlayerCoordinator: ObservableObject {
         subtitleAppearanceStore: SubtitleAppearanceStore = SubtitleAppearanceStore(),
         playbackSettingsStore: PlaybackSettingsStore = PlaybackSettingsStore(),
         skipSegmentsStore: SkipSegmentsStore = SkipSegmentsStore(),
+        onlineSubtitles: OnlineSubtitleSearch? = nil,
+        downloadedSubtitleStore: DownloadedSubtitleStore = DownloadedSubtitleStore(),
         baseURL: URL,
         username: String,
         onUnauthorized: @escaping @MainActor () async -> Void = {},
@@ -190,6 +194,8 @@ final class PlayerCoordinator: ObservableObject {
         self.subtitleAppearanceStore = subtitleAppearanceStore
         self.playbackSettingsStore = playbackSettingsStore
         self.skipSegmentsStore = skipSegmentsStore
+        self.onlineSubtitles = onlineSubtitles ?? OnlineSubtitleSearch()
+        self.downloadedSubtitleStore = downloadedSubtitleStore
         isAutoPlayEnabled = playbackSettingsStore.loadAutoPlayNext()
         subtitleAppearance = subtitleAppearanceStore.load()
         self.baseURL = baseURL
@@ -480,7 +486,9 @@ final class PlayerCoordinator: ObservableObject {
                 guard let self else { return }
                 do {
                     let url: URL
-                    if let local = self.localFile(for: option.virtualPath) {
+                    if let downloaded = option.localURL {
+                        url = downloaded
+                    } else if let local = self.localFile(for: option.virtualPath) {
                         url = local
                     } else {
                         let detail = try await self.api.get(path: option.virtualPath)
@@ -489,11 +497,13 @@ final class PlayerCoordinator: ObservableObject {
                     }
                     let extensionName = URL(fileURLWithPath: option.title).pathExtension.lowercased()
                     if ["srt", "ass", "ssa"].contains(extensionName) {
-                        let data = try await self.subtitleDataLoader(url)
+                        let data = option.localURL == nil ? try await self.subtitleDataLoader(url) : try Data(contentsOf: url)
                         let cues = try SubtitleCueParser.parse(data: data, fileName: option.title)
                         guard !Task.isCancelled, self.sessionID == activeSession else { return }
                         self.controller.selectEmbeddedSubtitle(id: nil)
                         self.subtitleOverlay.install(cues)
+                        // A paused video has no tick to draw the first cue on.
+                        self.subtitleOverlay.update(time: self.controller.currentTime)
                         self.subtitleSelection = selection
                     } else {
                         guard self.controller.addExternalSubtitle(url: url, id: option.id, title: option.title) else {
@@ -512,6 +522,45 @@ final class PlayerCoordinator: ObservableObject {
             }
             await subtitleSelectionTask?.value
         }
+    }
+
+    // MARK: Online subtitles
+
+    /// Points the online search at the current video.
+    func prepareOnlineSubtitles() {
+        guard let path = currentObject?.virtualPath else { return }
+        onlineSubtitles.prepare(videoPath: path)
+    }
+
+    /// Downloads a search result, keeps it for this video and shows it.
+    /// Returns whether it is now showing.
+    func downloadOnlineSubtitle(_ subtitle: OnlineSubtitle) async -> Bool {
+        guard let identity = progressIdentity else { return false }
+        let activeSession = sessionID
+        guard let file = await onlineSubtitles.download(subtitle) else { return false }
+        let url: URL
+        do {
+            url = try downloadedSubtitleStore.save(file, for: identity)
+        } catch {
+            onlineSubtitles.reportSaveFailure()
+            return false
+        }
+        // The next episode may have started meanwhile; the file waits for its own video.
+        guard sessionID == activeSession else { return false }
+        let option = Self.downloadedOption(url)
+        externalSubtitles.removeAll { $0.id == option.id }
+        externalSubtitles.insert(option, at: 0)
+        await selectSubtitle(.external(fileID: option.id))
+        return subtitleSelection == .external(fileID: option.id)
+    }
+
+    private func downloadedSubtitles() -> [ExternalSubtitleOption] {
+        progressIdentity.map { downloadedSubtitleStore.files(for: $0).map(Self.downloadedOption) } ?? []
+    }
+
+    private static func downloadedOption(_ url: URL) -> ExternalSubtitleOption {
+        let id = "downloaded:" + url.lastPathComponent
+        return ExternalSubtitleOption(id: id, virtualPath: id, title: url.lastPathComponent, localURL: url)
     }
 
     static let subtitleOffsetLimit: TimeInterval = 600
@@ -707,7 +756,7 @@ final class PlayerCoordinator: ObservableObject {
 
     private func discoverExternalSubtitles(session: UUID, videoPath: String) {
         discoveryTask?.cancel()
-        externalSubtitles = []
+        externalSubtitles = downloadedSubtitles()
         externalSubtitleDiscoveryState = .loading
         let parent = AListPath.parent(of: videoPath)
         discoveryTask = Task { [weak self] in
@@ -727,7 +776,7 @@ final class PlayerCoordinator: ObservableObject {
                     pageNumber += 1
                 }
                 guard !Task.isCancelled, self.sessionID == session else { return }
-                self.externalSubtitles = Self.filteredAndSortedSubtitles(Array(unique.values), videoPath: videoPath)
+                self.externalSubtitles = self.downloadedSubtitles() + Self.filteredAndSortedSubtitles(Array(unique.values), videoPath: videoPath)
                 self.externalSubtitleDiscoveryState = .loaded
                 await self.selectMatchingSubtitle(videoPath: videoPath, session: session)
             } catch AListAPIError.unauthorized {
@@ -742,20 +791,22 @@ final class PlayerCoordinator: ObservableObject {
                 }
                 guard self.isPlayingLocalFile, !local.isEmpty else {
                     self.externalSubtitleDiscoveryState = .failed(message: "Unable to load external subtitles.")
+                    await self.selectMatchingSubtitle(videoPath: videoPath, session: session)
                     return
                 }
-                self.externalSubtitles = Self.filteredAndSortedSubtitles(local, videoPath: videoPath)
+                self.externalSubtitles = self.downloadedSubtitles() + Self.filteredAndSortedSubtitles(local, videoPath: videoPath)
                 self.externalSubtitleDiscoveryState = .loaded
                 await self.selectMatchingSubtitle(videoPath: videoPath, session: session)
             }
         }
     }
 
-    /// Turns on the subtitle file named after this video, unless one is
-    /// already chosen. A failed load stays silent: the panel still offers it.
+    /// Turns on the subtitle last downloaded for this video, or else the file
+    /// named after it, unless one is already chosen. A failed load stays silent: the panel still offers it.
     private func selectMatchingSubtitle(videoPath: String, session: UUID) async {
         guard sessionID == session, subtitleSelection == .off,
-              let match = Self.matchingSubtitle(in: externalSubtitles, videoPath: videoPath) else { return }
+              let match = externalSubtitles.first(where: { $0.localURL != nil })
+                ?? Self.matchingSubtitle(in: externalSubtitles, videoPath: videoPath) else { return }
         await selectSubtitle(.external(fileID: match.id))
         if sessionID == session, subtitleSelectionError != nil {
             subtitleSelectionError = nil

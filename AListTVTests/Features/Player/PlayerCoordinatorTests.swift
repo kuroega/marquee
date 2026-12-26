@@ -37,6 +37,39 @@ final class PlayerCoordinatorTests: XCTestCase {
         XCTAssertTrue(gets.isEmpty)
     }
 
+    func testOnlineSubtitleIsShownAndComesBackWithItsVideo() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let downloads = DownloadedSubtitleStore(directory: directory)
+        func coordinator() -> PlayerCoordinator {
+            makeCoordinator(
+                api: PlayerFakeAPI(details: [detail(url: "https://media.example/video.mp4", path: "/video.mp4")]),
+                player: PlayerFakeController(),
+                onlineSubtitles: OnlineSubtitleSearch(
+                    provider: FakeSubtitles(),
+                    keys: SubtitleServiceKeys(store: { _ in InMemoryCredentialStore() }, builtIn: [.openSubtitles: "key"]),
+                    languageStore: SubtitleLanguageStore(defaults: progressStoreDefaults())
+                ),
+                downloadedSubtitleStore: downloads
+            )
+        }
+        let id = "downloaded:Online 1.srt"
+
+        let first = coordinator()
+        await first.play(object: object("/video.mp4"))
+        first.prepareOnlineSubtitles()
+        let isShowing = await first.downloadOnlineSubtitle(FakeSubtitles.result(1, "English"))
+        XCTAssertTrue(isShowing)
+        XCTAssertEqual(first.subtitleSelection, .external(fileID: id))
+        first.subtitleOverlay.update(time: 1.5)
+        XCTAssertEqual(first.subtitleOverlay.activeText, "Hello")
+
+        let second = coordinator()
+        await second.play(object: object("/video.mp4"))
+        for _ in 0..<100 where second.subtitleSelection == .off { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(second.subtitleSelection, .external(fileID: id), "a downloaded subtitle turns on the next time its video plays")
+    }
+
     func testOfflineDownloadedCopyUsesItsDownloadedSubtitlesAndNextEpisode() async throws {
         let api = PlayerFakeAPI(details: [], listFailures: 100)
         let player = PlayerFakeController()
@@ -1281,7 +1314,9 @@ final class PlayerCoordinatorTests: XCTestCase {
         resumeCountdownInterval: Duration = .seconds(1),
         skipSegmentsStore: SkipSegmentsStore? = nil,
         mpvPlayer: PlayerFakeController? = nil,
-        engineStore: PlaybackEngineStore? = nil
+        engineStore: PlaybackEngineStore? = nil,
+        onlineSubtitles: OnlineSubtitleSearch? = nil,
+        downloadedSubtitleStore: DownloadedSubtitleStore? = nil
     ) -> PlayerCoordinator {
         let progressStore: PlaybackProgressStore
         if let store {
@@ -1305,6 +1340,8 @@ final class PlayerCoordinatorTests: XCTestCase {
             subtitleAppearanceStore: SubtitleAppearanceStore(defaults: progressStoreDefaults()),
             playbackSettingsStore: PlaybackSettingsStore(defaults: settingsDefaults),
             skipSegmentsStore: skipSegmentsStore ?? SkipSegmentsStore(defaults: progressStoreDefaults()),
+            onlineSubtitles: onlineSubtitles,
+            downloadedSubtitleStore: downloadedSubtitleStore ?? DownloadedSubtitleStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
             baseURL: URL(string: "https://alist.example")!,
             username: "alice",
             onPlaybackStarted: onPlaybackStarted,
