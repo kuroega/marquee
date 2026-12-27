@@ -524,12 +524,20 @@ final class PlayerCoordinator: ObservableObject {
         }
     }
 
+    /// The selected subtitle file has far fewer lines than a video this long
+    /// needs; nil when it looks fine, else its number of lines.
+    var incompleteSubtitleLines: Int? {
+        guard case .external = subtitleSelection else { return nil }
+        let lines = subtitleOverlay.cues.count
+        return SubtitleCompleteness.looksIncomplete(lines: lines, duration: controller.duration) ? lines : nil
+    }
+
     // MARK: Online subtitles
 
     /// Points the online search at the current video.
     func prepareOnlineSubtitles() {
         guard let path = currentObject?.virtualPath else { return }
-        onlineSubtitles.prepare(videoPath: path)
+        onlineSubtitles.prepare(videoPath: path, duration: controller.duration)
     }
 
     /// Downloads a search result, keeps it for this video and shows it.
@@ -552,6 +560,24 @@ final class PlayerCoordinator: ObservableObject {
         externalSubtitles.insert(option, at: 0)
         await selectSubtitle(.external(fileID: option.id))
         return subtitleSelection == .external(fileID: option.id)
+    }
+
+    /// Deletes a downloaded subtitle file. If it was showing, the video falls
+    /// back to the subtitle it would start with now.
+    func removeDownloadedSubtitle(_ option: ExternalSubtitleOption) async {
+        guard let url = option.localURL else { return }
+        let activeSession = sessionID
+        do {
+            try downloadedSubtitleStore.remove(url)
+        } catch {
+            subtitleSelectionError = "Unable to remove subtitle “\(option.title)”."
+            return
+        }
+        externalSubtitles.removeAll { $0.id == option.id }
+        guard subtitleSelection == .external(fileID: option.id) else { return }
+        await selectSubtitle(.off)
+        guard let videoPath = currentObject?.virtualPath else { return }
+        await selectMatchingSubtitle(videoPath: videoPath, session: activeSession)
     }
 
     private func downloadedSubtitles() -> [ExternalSubtitleOption] {

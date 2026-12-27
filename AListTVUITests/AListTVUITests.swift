@@ -594,6 +594,53 @@ final class AListTVUITests: XCTestCase {
         attachScreenshot(named: "subtitle-downloaded")
     }
 
+    func testManageDownloadedSubtitlesJourney() {
+        openFixturePlayer()
+        func download(_ language: String) {
+            focusAndSelect(app.buttons["player.find-subtitles"].waited(), direction: .up)
+            waitForFocus(app.buttons["player.online-subtitles.search"])
+            let result = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.online-subtitles.result.' AND label CONTAINS %@", ".\(language).")).firstMatch.waited()
+            focus(result, direction: .down)
+            remote.press(.select)
+            XCTAssertTrue(app.descendants(matching: .any)["player.subtitle-offset"].waitForExistence(timeout: 3))
+        }
+        let removeButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.remove-subtitle.'"))
+
+        // Removing the showing file in the player falls back to the one
+        // stored next to the video.
+        focusAndSelect(app.buttons["player.subtitles"], direction: .right)
+        download("en")
+        XCTAssertEqual(removeButtons.count, 1, "only downloaded files can be removed")
+        focusSpatially(removeButtons.firstMatch)
+        attachScreenshot(named: "subtitle-remove-in-player")
+        remote.press(.select)
+        XCTAssertTrue(removeButtons.firstMatch.waitForNonExistence(timeout: 3))
+        assertDialogSelection("Sample.zh.srt", file: #file, line: #line)
+
+        // The home screen lists what is left on the device.
+        download("en")
+        let video = app.buttons["browser.item./Sample.mp4"]
+        for _ in 0..<5 where !video.hasFocus {
+            remote.press(.menu)
+            Thread.sleep(forTimeInterval: 1)
+        }
+        waitForFocus(video)
+        focusSpatially(app.buttons["home.subtitles"].waited())
+        remote.press(.select)
+        let item = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'subtitles.item.'")).firstMatch.waited()
+        XCTAssertTrue((item.value as? String ?? "").contains("For Sample.mp4"))
+        attachScreenshot(named: "downloaded-subtitles")
+        focusSpatially(app.buttons["subtitles.remove-all"])
+        remote.press(.select)
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Remove All' AND identifier != 'subtitles.remove-all'")).firstMatch.waited()
+        attachScreenshot(named: "downloaded-subtitles-confirm")
+        focus(confirm, direction: .up)
+        remote.press(.select)
+        XCTAssertTrue(item.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["subtitles.summary"].label, "None on this device")
+        attachScreenshot(named: "downloaded-subtitles-empty")
+    }
+
     func testFindSubtitlesOnlineFromGallery() {
         login(username: "alice", openBrowse: false)
         XCTAssertTrue(app.staticTexts["Un-indexed"].waitForExistence(timeout: 5))

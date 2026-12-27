@@ -697,6 +697,14 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                         .accessibilityValue("\(subtitleAppearance.font.title), \(subtitleAppearance.color.title), \(subtitleAppearance.opacity.title)")
 
                         if case .external = coordinator.subtitleSelection {
+                            if let lines = coordinator.incompleteSubtitleLines {
+                                Label("This file has only \(lines) lines, so parts of the video will have no subtitles.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 24, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.75))
+                                    .padding(.horizontal, 24)
+                                    .padding(.top, 12)
+                                    .accessibilityIdentifier("player.subtitle-incomplete")
+                            }
                             subtitleTimingSection
                         }
 
@@ -723,9 +731,18 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                             .padding(.vertical, 18)
                         }
                         ForEach(coordinator.externalSubtitles) { option in
-                            trackRow(title: option.title, detail: option.localURL == nil ? "External file" : "Downloaded", selected: isExternalSubtitleSelected(option.id)) {
-                                Task { await coordinator.selectSubtitle(.external(fileID: option.id)) }
-                                dismissPanel()
+                            HStack(spacing: 16) {
+                                trackRow(title: option.title, detail: option.localURL == nil ? "External file" : "Downloaded", selected: isExternalSubtitleSelected(option.id)) {
+                                    Task { await coordinator.selectSubtitle(.external(fileID: option.id)) }
+                                    dismissPanel()
+                                }
+                                if option.localURL != nil {
+                                    Button { removeDownloadedSubtitle(option) } label: { Label("Remove", systemImage: "trash") }
+                                        .buttonStyle(GlassIconButtonStyle(diameter: 64))
+                                        .focused($focus, equals: .panelItem)
+                                        .accessibilityLabel("Remove \(option.title)")
+                                        .accessibilityIdentifier("player.remove-subtitle.\(option.title)")
+                                }
                             }
                         }
                         if case .failed = coordinator.externalSubtitleDiscoveryState {
@@ -1415,6 +1432,14 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
     private func dismissAppearance() {
         presentedPanel = .subtitles
         focus = .appearance
+    }
+
+    private func removeDownloadedSubtitle(_ option: ExternalSubtitleOption) {
+        Task {
+            await coordinator.removeDownloadedSubtitle(option)
+            // Its row is gone; land on the subtitle now in use.
+            if presentedPanel == .subtitles { focus = .panel }
+        }
     }
 
     private func closeOnlineSubtitles(showsDownload: Bool) {

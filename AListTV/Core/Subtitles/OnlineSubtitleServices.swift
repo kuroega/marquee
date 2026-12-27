@@ -195,6 +195,11 @@ struct OnlineSubtitle: Identifiable, Equatable, Sendable {
     /// "SRT" or "ASS", when the service says.
     let format: String?
     let downloads: Int?
+    /// The file's size, when the service says.
+    var bytes: Int?
+    var isBilingual = false
+    /// Set by the search, which knows how long the video is.
+    var looksIncomplete = false
 
     var service: OnlineSubtitleService {
         switch reference {
@@ -211,7 +216,7 @@ struct OnlineSubtitle: Identifiable, Equatable, Sendable {
     }
 
     var detail: String {
-        [language, format, service.title, downloads.map { "\($0.formatted()) downloads" }].compactMap { $0 }.joined(separator: " · ")
+        [looksIncomplete ? "May be incomplete" : nil, language, format, service.title, downloads.map { "\($0.formatted()) downloads" }].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -372,7 +377,9 @@ struct OnlineSubtitleClient: OnlineSubtitleProviding {
         let language = languageTitle(flags: flags) ?? text(lang?["desc"]) ?? "Unknown language"
         let title = text(sub["videoname"]) ?? text(sub["native_name"]) ?? "Subtitle \(id)"
 
-        let listed = objects(sub["filelist"]).compactMap { text($0["f"]) }
+        let entries = objects(sub["filelist"])
+        let listed = entries.compactMap { text($0["f"]) }
+        let sizes = Dictionary(entries.compactMap { entry in text(entry["f"]).map { ($0, text(entry["s"]).flatMap(byteCount(of:))) } }, uniquingKeysWith: { first, _ in first })
         guard !listed.isEmpty else {
             // Without a list, the detail lookup on download finds the file.
             // Picture formats such as VobSub have no text to draw.
@@ -398,9 +405,22 @@ struct OnlineSubtitleClient: OnlineSubtitleProviding {
                 title: (file as NSString).lastPathComponent,
                 language: Self.title(for: codes) ?? language,
                 format: (file as NSString).pathExtension.uppercased(),
-                downloads: nil
+                downloads: nil,
+                bytes: sizes[file] ?? nil,
+                isBilingual: codes.count > 1
             )
         }
+    }
+
+    /// Reads the sizes Assrt lists, such as "7KB".
+    static func byteCount(of size: String) -> Int? {
+        guard let match = size.wholeMatch(of: /(?i)\s*(\d+(?:\.\d+)?)\s*(B|KB|MB)\s*/), let value = Double(match.1) else { return nil }
+        let unit = switch match.2.uppercased() {
+        case "KB": 1024.0
+        case "MB": 1024.0 * 1024
+        default: 1.0
+        }
+        return Int(exactly: (value * unit).rounded())
     }
 
     private static func episodeNumbers(in name: String) -> (season: Int?, episode: Int)? {

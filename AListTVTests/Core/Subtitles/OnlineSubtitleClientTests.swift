@@ -156,11 +156,13 @@ final class OnlineSubtitleClientTests: XCTestCase {
 
     func testAssrtFilesShowTheirOwnLanguage() async throws {
         SubtitleURLProtocol.handler = { _ in
-            (200, #"{"status":0,"sub":{"subs":[{"id":1,"videoname":"Emily","lang":{"langlist":{"langchs":true,"langcht":true,"langdou":true,"langeng":true}},"filelist":[{"f":"Emily.chs.ass"},{"f":"Emily.cht.ass"},{"f":"Emily.cht&eng.ass"},{"f":"Emily.kor.srt"},{"f":"Emily.srt"}]}]}}"#)
+            (200, #"{"status":0,"sub":{"subs":[{"id":1,"videoname":"Emily","lang":{"langlist":{"langchs":true,"langcht":true,"langdou":true,"langeng":true}},"filelist":[{"f":"Emily.chs.ass"},{"f":"Emily.cht.ass","s":"7KB"},{"f":"Emily.cht&eng.ass","s":"10KB"},{"f":"Emily.kor.srt"},{"f":"Emily.srt"}]}]}}"#)
         }
         let results = try await client.search(OnlineSubtitleQuery(text: "Emily", languages: ["zh-tw"]), service: .assrt, access: .key("k"))
         XCTAssertEqual(results.map(\.title), ["Emily.cht.ass", "Emily.cht&eng.ass", "Emily.srt"])
         XCTAssertEqual(results.map(\.language).prefix(2), ["Chinese (Traditional)", "Chinese (Traditional), English"])
+        XCTAssertEqual(results.map(\.bytes), [7_168, 10_240, nil])
+        XCTAssertEqual(results.map(\.isBilingual), [false, true, false])
         XCTAssertEqual(OnlineSubtitleClient.fileLanguages(in: "S01/The.English.Patient.WEB-SC.H264-GRP.srt"), [])
         XCTAssertEqual(OnlineSubtitleClient.fileLanguages(in: "狂飙.E01.简英.ass"), ["zh-cn", "en"])
     }

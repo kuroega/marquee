@@ -66,6 +66,7 @@ struct HomeView: View {
     let gallery: GalleryViewModel
     @ObservedObject var galleryNavigator: GalleryNavigator
     let connection: StoredConnection?
+    let downloadedSubtitles: DownloadedSubtitleStore
     let onLogout: () -> Void
     let logoutError: String?
     let dismissLogoutError: () -> Void
@@ -75,6 +76,8 @@ struct HomeView: View {
     @FocusState private var focusedMode: HomeMode?
     @FocusState private var focusedFilesMode: FilesMode?
     @FocusState private var isSignOutFocused: Bool
+    @FocusState private var isSubtitlesFocused: Bool
+    @State private var isSubtitlesPresented = false
     @State private var previousModeOrder = 0
     @State private var previousFilesModeOrder = 0
 
@@ -138,6 +141,9 @@ struct HomeView: View {
         } message: {
             Text(logoutError ?? "")
         }
+        .sheet(isPresented: $isSubtitlesPresented) {
+            DownloadedSubtitlesView(store: downloadedSubtitles)
+        }
         .onExitCommand(perform: exitAction)
     }
 
@@ -191,6 +197,13 @@ struct HomeView: View {
                     AccountBadge(connection: connection)
                 }
                 Spacer(minLength: 24)
+                Button { isSubtitlesPresented = true } label: {
+                    Label("Downloaded Subtitles", systemImage: "captions.bubble")
+                }
+                .buttonStyle(GlassIconButtonStyle(diameter: 64))
+                .focused($isSubtitlesFocused)
+                .accessibilityLabel("Downloaded Subtitles")
+                .accessibilityIdentifier("home.subtitles")
                 Button(action: onLogout) {
                     Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
                 }
@@ -246,7 +259,7 @@ struct HomeView: View {
         // While the player covers this screen, Menu must never fall through
         // to the system, or it would dismiss the player instead of its controls.
         if player.isPresented { return {} }
-        let isTopBarFocused = focusedMode != nil || isSignOutFocused
+        let isTopBarFocused = focusedMode != nil || isSignOutFocused || isSubtitlesFocused
         if mode == .files && !isTopBarFocused {
             if filesMode == .browse && browser.path != "/" { return { browser.moveToParent() } }
             if focusedFilesMode == nil { return { focusedFilesMode = filesMode } }

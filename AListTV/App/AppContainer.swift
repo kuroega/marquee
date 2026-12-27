@@ -33,7 +33,7 @@ final class AppContainer: ObservableObject {
     private let subtitleDataLoader: @Sendable (URL) async throws -> Data
     private let subtitleAppearanceStore: SubtitleAppearanceStore
     private let makeOnlineSubtitles: @MainActor ((any SubtitleGateway)?) -> OnlineSubtitleSearch
-    private let downloadedSubtitleStore: DownloadedSubtitleStore
+    let downloadedSubtitleStore: DownloadedSubtitleStore
     private let playbackProgressStore: PlaybackProgressStore
     private let playbackSettingsStore: PlaybackSettingsStore
     private let recentItemsStore: RecentItemsStore

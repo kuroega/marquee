@@ -74,6 +74,7 @@ private struct AppRootView: View {
                     gallery: gallery,
                     galleryNavigator: gallery.navigator,
                     connection: container.connectionViewModel.activeConnection,
+                    downloadedSubtitles: container.downloadedSubtitleStore,
                     onLogout: container.logout,
                     logoutError: container.logoutError,
                     dismissLogoutError: container.dismissLogoutError

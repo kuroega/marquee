@@ -28,6 +28,7 @@ final class OnlineSubtitleSearch: ObservableObject {
     private var serverServices: Set<OnlineSubtitleService> = []
     private var prepareTask: Task<Void, Never>?
     private var videoPath: String?
+    private var videoDuration: TimeInterval = 0
     private var searchTask: Task<Void, Never>?
 
     init(
@@ -72,8 +73,9 @@ final class OnlineSubtitleSearch: ObservableObject {
     var languageSummary: String { languages.map(SubtitleLanguage.title(for:)).joined(separator: ", ") }
 
     /// Starts over for a video; the same video keeps its text and results.
-    func prepare(videoPath path: String) {
+    func prepare(videoPath path: String, duration: TimeInterval = 0) {
         page = .results
+        videoDuration = duration
         updateKeySources()
         if videoPath != path {
             searchTask?.cancel()
@@ -131,7 +133,7 @@ final class OnlineSubtitleSearch: ObservableObject {
                 case let .failure(error): failures[service] = Self.message(for: error)
                 }
                 // A slow service doesn't hold back the other one's results.
-                results = Self.sorted(OnlineSubtitleService.allCases.flatMap { found[$0] ?? [] }, languages: languages)
+                results = Self.sorted(OnlineSubtitleService.allCases.flatMap { found[$0] ?? [] }.map(judged), languages: languages)
             }
         }
         guard !Task.isCancelled else { return }
@@ -139,12 +141,24 @@ final class OnlineSubtitleSearch: ObservableObject {
         state = .loaded
     }
 
-    /// In the order the languages were chosen, otherwise as the services rank them.
+    /// Every result covers only part of the video, as far as sizes tell.
+    var onlyIncompleteResults: Bool { !results.isEmpty && results.allSatisfy(\.looksIncomplete) }
+
+    private func judged(_ subtitle: OnlineSubtitle) -> OnlineSubtitle {
+        guard let bytes = subtitle.bytes else { return subtitle }
+        var subtitle = subtitle
+        subtitle.looksIncomplete = SubtitleCompleteness.looksIncomplete(bytes: bytes, isBilingual: subtitle.isBilingual, duration: videoDuration)
+        return subtitle
+    }
+
+    /// In the order the languages were chosen, otherwise as the services rank
+    /// them. Files that look incomplete go last.
     private static func sorted(_ subtitles: [OnlineSubtitle], languages: [String]) -> [OnlineSubtitle] {
         let titles = languages.map(SubtitleLanguage.title(for:))
         var seen = Set<String>()
         return subtitles.filter { seen.insert($0.id).inserted }.enumerated().map { offset, subtitle in
-            (rank: titles.firstIndex { subtitle.language.contains($0) } ?? titles.count, offset: offset, subtitle: subtitle)
+            let rank = titles.firstIndex { subtitle.language.contains($0) } ?? titles.count
+            return (rank: subtitle.looksIncomplete ? rank + titles.count + 1 : rank, offset: offset, subtitle: subtitle)
         }.sorted { ($0.rank, $0.offset) < ($1.rank, $1.offset) }.map(\.subtitle)
     }
 

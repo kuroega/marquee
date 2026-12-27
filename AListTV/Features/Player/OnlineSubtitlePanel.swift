@@ -142,6 +142,10 @@ struct OnlineSubtitlePanel: View {
 
         if let message = search.message { note(message, icon: "exclamationmark.triangle.fill") }
 
+        if search.state == .loaded, search.onlyIncompleteResults {
+            note("These files are too small for a video this long, so lines will probably be missing.", icon: "exclamationmark.triangle.fill")
+        }
+
         if search.state == .searching {
             HStack(spacing: 16) {
                 ProgressView().controlSize(.small)

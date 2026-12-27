@@ -41,10 +41,10 @@ final class PlayerCoordinatorTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let downloads = DownloadedSubtitleStore(directory: directory)
-        func coordinator() -> PlayerCoordinator {
+        func coordinator(_ player: PlayerFakeController) -> PlayerCoordinator {
             makeCoordinator(
                 api: PlayerFakeAPI(details: [detail(url: "https://media.example/video.mp4", path: "/video.mp4")]),
-                player: PlayerFakeController(),
+                player: player,
                 onlineSubtitles: OnlineSubtitleSearch(
                     provider: FakeSubtitles(),
                     keys: SubtitleServiceKeys(store: { _ in InMemoryCredentialStore() }, builtIn: [.openSubtitles: "key"]),
@@ -55,7 +55,8 @@ final class PlayerCoordinatorTests: XCTestCase {
         }
         let id = "downloaded:Online 1.srt"
 
-        let first = coordinator()
+        let firstPlayer = PlayerFakeController()
+        let first = coordinator(firstPlayer)
         await first.play(object: object("/video.mp4"))
         first.prepareOnlineSubtitles()
         let isShowing = await first.downloadOnlineSubtitle(FakeSubtitles.result(1, "English"))
@@ -63,11 +64,22 @@ final class PlayerCoordinatorTests: XCTestCase {
         XCTAssertEqual(first.subtitleSelection, .external(fileID: id))
         first.subtitleOverlay.update(time: 1.5)
         XCTAssertEqual(first.subtitleOverlay.activeText, "Hello")
+        XCTAssertNil(first.incompleteSubtitleLines, "a short clip may have few lines")
+        firstPlayer.duration = 2_029
+        XCTAssertEqual(first.incompleteSubtitleLines, 1)
+        await first.selectSubtitle(.off)
+        XCTAssertNil(first.incompleteSubtitleLines)
 
-        let second = coordinator()
+        let second = coordinator(PlayerFakeController())
         await second.play(object: object("/video.mp4"))
         for _ in 0..<100 where second.subtitleSelection == .off { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(second.subtitleSelection, .external(fileID: id), "a downloaded subtitle turns on the next time its video plays")
+
+        let option = try XCTUnwrap(second.externalSubtitles.first { $0.id == id })
+        await second.removeDownloadedSubtitle(option)
+        XCTAssertEqual(second.subtitleSelection, .off)
+        XCTAssertFalse(second.externalSubtitles.contains { $0.id == id })
+        XCTAssertTrue(downloads.all().isEmpty)
     }
 
     func testOfflineDownloadedCopyUsesItsDownloadedSubtitlesAndNextEpisode() async throws {
