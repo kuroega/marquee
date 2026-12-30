@@ -418,6 +418,10 @@ final class MPVPlayerControllerAdapter: NSObject, ObservableObject, PlayerContro
 
     private func handleFileLoaded() {
         isFileLoaded = true
+        // mpv reports `pause` only when it differs from the last report.
+        // Stopping a playing file pauses and loading the next one unpauses,
+        // often too fast to be reported, so ask instead of waiting for it.
+        isPaused = getFlag("pause")
         isPlaying = !isPaused
         if let preferredAudioTrackID { setString("aid", preferredAudioTrackID) }
         if let preferredEmbeddedSubtitleTrackID { setString("sid", preferredEmbeddedSubtitleTrackID) }
