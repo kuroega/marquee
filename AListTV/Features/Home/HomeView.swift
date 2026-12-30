@@ -97,7 +97,7 @@ struct HomeView: View {
                 gallery.reloadWatchState()
             }
         }
-        .fullScreenCover(isPresented: $player.isPresented) {
+        .fullScreenCover(isPresented: $player.isPresented, onDismiss: returnFocusToOpenedFile) {
             PlayerView(coordinator: player)
         }
     }
@@ -250,6 +250,14 @@ struct HomeView: View {
         galleryNavigator.path.removeAll()
         select(.files)
         select(.browse)
+    }
+
+    private func returnFocusToOpenedFile() {
+        guard mode == .files else { return }
+        switch filesMode {
+        case .recents: recents.returnFocusToOpenedFile()
+        case .browse: browser.returnFocusToOpenedFile()
+        }
     }
 
     /// Menu walks back out the way a tvOS tab app does: up a folder first,

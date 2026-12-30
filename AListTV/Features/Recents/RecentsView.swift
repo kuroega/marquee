@@ -9,6 +9,7 @@ struct RecentsView: View {
 
     @AppStorage("com.alist.tv.recents-list-view") private var isListView = false
     @State private var isClearDialogPresented = false
+    @FocusState private var focusedEntry: RecentsViewModel.Entry.ID?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 48, alignment: .top), count: 5)
 
@@ -25,6 +26,11 @@ struct RecentsView: View {
                 .focusSection()
         }
         .onAppear(perform: viewModel.reload)
+        .onChange(of: viewModel.requestedFocus) { _, id in
+            guard let id else { return }
+            focusedEntry = id
+            viewModel.requestedFocus = nil
+        }
     }
 
     // MARK: Header
@@ -123,6 +129,7 @@ struct RecentsView: View {
                     }
                     .buttonStyle(TileButtonStyle())
                     .contextMenu { actions(for: entry) }
+                    .focused($focusedEntry, equals: entry.id)
                     .accessibilityIdentifier("recents.item.\(entry.id)")
                 }
             }
@@ -144,6 +151,7 @@ struct RecentsView: View {
                     }
                     .buttonStyle(RowButtonStyle(cornerRadius: 22))
                     .contextMenu { actions(for: entry) }
+                    .focused($focusedEntry, equals: entry.id)
                     .accessibilityIdentifier("recents.item.\(entry.id)")
                 }
             }

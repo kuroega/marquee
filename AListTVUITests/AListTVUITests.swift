@@ -46,7 +46,8 @@ final class AListTVUITests: XCTestCase {
         let sort = app.buttons["browser.sort"]
         XCTAssertTrue(sort.waitForExistence(timeout: 3))
 
-        focusAndSelect(sort, direction: .up)
+        focusSpatially(sort)
+        remote.press(.select)
 
         XCTAssertTrue(app.buttons["Name"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Modified date"].exists)
@@ -70,7 +71,8 @@ final class AListTVUITests: XCTestCase {
         openAndDismissPlayer(app.buttons["browser.item./Sample.mp4"], direction: .right)
         openAndDismissPlayer(app.buttons["browser.item./Next.mp3"], direction: .left)
 
-        focusAndSelect(app.buttons["files.mode.recents"], direction: .up)
+        focusSpatially(app.buttons["files.mode.recents"])
+        remote.press(.select)
         let newest = app.buttons["recents.item./Next.mp3"]
         let older = app.buttons["recents.item./Sample.mp4"]
         XCTAssertTrue(newest.waitForExistence(timeout: 3))
@@ -596,20 +598,12 @@ final class AListTVUITests: XCTestCase {
 
     func testManageDownloadedSubtitlesJourney() {
         openFixturePlayer()
-        func download(_ language: String) {
-            focusAndSelect(app.buttons["player.find-subtitles"].waited(), direction: .up)
-            waitForFocus(app.buttons["player.online-subtitles.search"])
-            let result = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.online-subtitles.result.' AND label CONTAINS %@", ".\(language).")).firstMatch.waited()
-            focus(result, direction: .down)
-            remote.press(.select)
-            XCTAssertTrue(app.descendants(matching: .any)["player.subtitle-offset"].waitForExistence(timeout: 3))
-        }
         let removeButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.remove-subtitle.'"))
 
         // Removing the showing file in the player falls back to the one
         // stored next to the video.
         focusAndSelect(app.buttons["player.subtitles"], direction: .right)
-        download("en")
+        downloadSubtitle("en")
         XCTAssertEqual(removeButtons.count, 1, "only downloaded files can be removed")
         focusSpatially(removeButtons.firstMatch)
         attachScreenshot(named: "subtitle-remove-in-player")
@@ -618,13 +612,9 @@ final class AListTVUITests: XCTestCase {
         assertDialogSelection("Sample.zh.srt", file: #file, line: #line)
 
         // The home screen lists what is left on the device.
-        download("en")
-        let video = app.buttons["browser.item./Sample.mp4"]
-        for _ in 0..<5 where !video.hasFocus {
-            remote.press(.menu)
-            Thread.sleep(forTimeInterval: 1)
-        }
-        waitForFocus(video)
+        downloadSubtitle("en")
+        leavePlayerFromSubtitlesPanel()
+        waitForFocus(app.buttons["browser.item./Sample.mp4"])
         focusSpatially(app.buttons["home.subtitles"].waited())
         remote.press(.select)
         let item = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'subtitles.item.'")).firstMatch.waited()
@@ -639,6 +629,31 @@ final class AListTVUITests: XCTestCase {
         XCTAssertTrue(item.waitForNonExistence(timeout: 3))
         XCTAssertEqual(app.staticTexts["subtitles.summary"].label, "None on this device")
         attachScreenshot(named: "downloaded-subtitles-empty")
+    }
+
+    /// Removing the focused row makes tvOS forget what was focused under the
+    /// player, so the app has to put focus back itself.
+    func testRemovingSubtitleInPlayerStillReturnsToTheRecentsEntry() {
+        login(username: "alice")
+        openAndDismissPlayer(app.buttons["browser.item./Sample.mp4"], direction: .right)
+        focusSpatially(app.buttons["files.mode.recents"])
+        remote.press(.select)
+        let entry = app.buttons["recents.item./Sample.mp4"].waited()
+        focusSpatially(entry)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["player.resume"].waitForExistence(timeout: 3))
+        remote.press(.select)
+        revealTransport()
+
+        focusAndSelect(app.buttons["player.subtitles"], direction: .right)
+        downloadSubtitle("en")
+        let removeButton = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.remove-subtitle.'")).firstMatch
+        focusSpatially(removeButton)
+        remote.press(.select)
+        XCTAssertTrue(removeButton.waitForNonExistence(timeout: 3))
+
+        leavePlayerFromSubtitlesPanel()
+        waitForFocus(entry)
     }
 
     func testFindSubtitlesOnlineFromGallery() {
@@ -875,6 +890,24 @@ final class AListTVUITests: XCTestCase {
         XCTAssertTrue(playPause.exists, "The transport controls should be showing")
     }
 
+    /// Downloads a subtitle from the open Subtitles panel, which then shows it.
+    private func downloadSubtitle(_ language: String) {
+        focusAndSelect(app.buttons["player.find-subtitles"].waited(), direction: .up)
+        waitForFocus(app.buttons["player.online-subtitles.search"])
+        let result = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.online-subtitles.result.' AND label CONTAINS %@", ".\(language).")).firstMatch.waited()
+        focus(result, direction: .down)
+        remote.press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)["player.subtitle-offset"].waitForExistence(timeout: 3))
+    }
+
+    /// Menu closes the Subtitles panel along with the controls, and a second
+    /// press closes the player. A third would already leave the file behind.
+    private func leavePlayerFromSubtitlesPanel() {
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["player.find-subtitles"].waitForNonExistence(timeout: 3))
+        remote.press(.menu)
+    }
+
     /// Signs in, checks the app lands on Gallery, then opens Files › Browse
     /// unless the test wants to stay on the landing screen.
     private func login(username: String, openBrowse: Bool = true) {
@@ -972,6 +1005,9 @@ final class AListTVUITests: XCTestCase {
         XCTAssertTrue(element.hasFocus, app.debugDescription)
     }
 
+    /// Presses one direction at a time, so it only reaches elements in line
+    /// with the current focus. Use `focusSpatially` for anything off that line,
+    /// such as the second button of a header.
     private func focus(_ element: XCUIElement, direction: XCUIRemote.Button) {
         for candidate in [direction, .down, .up, .right, .left] {
             for _ in 0..<8 where !element.hasFocus {

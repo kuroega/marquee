@@ -14,11 +14,15 @@ final class RecentsViewModel: ObservableObject {
     }
 
     @Published private(set) var entries: [Entry] = []
+    /// Asks the view to focus this entry; the view clears it once it has.
+    @Published var requestedFocus: Entry.ID?
 
     private let store: RecentItemsStore
     private let progressStore: PlaybackProgressStore
     private let account: RecentItemsAccount
     private let onOpen: @MainActor (AListObject) async -> Void
+    /// The entry last opened, until focus returns to it.
+    private var openedEntryID: Entry.ID?
 
     init(
         store: RecentItemsStore,
@@ -45,7 +49,16 @@ final class RecentsViewModel: ObservableObject {
 
     func open(_ entry: Entry) {
         let object = entry.object
+        openedEntryID = entry.id
         Task { await onOpen(object) }
+    }
+
+    /// Focuses the entry the player was opened from, once the player closes.
+    /// See `BrowserViewModel.returnFocusToOpenedFile()`.
+    func returnFocusToOpenedFile() {
+        defer { openedEntryID = nil }
+        guard let openedEntryID, entries.contains(where: { $0.id == openedEntryID }) else { return }
+        requestedFocus = openedEntryID
     }
 
     func remove(_ entry: Entry) {

@@ -68,6 +68,8 @@ final class BrowserViewModel: ObservableObject {
     private var loadTask: Task<Void, Never>?
     private var focusHistory: [String: String] = [:]
     private var pendingRestoredFocus: String?
+    /// The file last opened from the listing, until focus returns to it.
+    private var openedFilePath: String?
     private var failedNextPage: Int?
 
     init(
@@ -104,6 +106,7 @@ final class BrowserViewModel: ObservableObject {
 
     func open(_ object: AListObject) {
         guard object.isDirectory else {
+            openedFilePath = object.virtualPath
             Task { await onPlay(object) }
             return
         }
@@ -118,6 +121,16 @@ final class BrowserViewModel: ObservableObject {
         } catch {
             state = .failed(message: "This folder has an invalid name.")
         }
+    }
+
+    /// Focuses the file the player was opened from, once the player closes.
+    /// tvOS can't be relied on for this: it forgets what was focused underneath
+    /// when a focused control disappears inside the player, such as the row of
+    /// a downloaded subtitle being removed.
+    func returnFocusToOpenedFile() {
+        defer { openedFilePath = nil }
+        guard let openedFilePath, items.contains(where: { $0.virtualPath == openedFilePath }) else { return }
+        focusedVirtualPath = openedFilePath
     }
 
     /// Opens the folder containing `object` and focuses it there.
