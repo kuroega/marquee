@@ -184,6 +184,31 @@ struct PlaybackDiagnosticsHistory: Equatable, Sendable {
     }
 }
 
+/// What a swipe on the remote's touch surface does in the player. A thumb
+/// brushes the surface by accident, so on the playing page only a horizontal
+/// swipe on the focused progress bar counts. Everything else takes a press.
+enum PlayerSwipeMode: Equatable {
+    /// A menu or the failure card is open: tvOS moves focus as usual.
+    case movesFocus
+    /// The folder shelf is open: left and right browse it.
+    case browsesShelf
+    /// The progress bar has focus: left and right scrub.
+    case scrubs
+    case ignored
+
+    init(isMenuOpen: Bool, isFailed: Bool, isShelfOpen: Bool, isAskingToResume: Bool, isTimelineFocused: Bool, isSeekable: Bool) {
+        if isMenuOpen || isFailed {
+            self = .movesFocus
+        } else if isShelfOpen {
+            self = .browsesShelf
+        } else if isTimelineFocused, isSeekable, !isAskingToResume {
+            self = .scrubs
+        } else {
+            self = .ignored
+        }
+    }
+}
+
 enum PlaybackPresentation {
     /// VLC's default Matroska demuxer treats Cues as untrusted and, over HTTP
     /// (not fast-seekable), cannot verify them, so a seek resumes from the last

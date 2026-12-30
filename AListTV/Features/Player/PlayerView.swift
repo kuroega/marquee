@@ -232,7 +232,8 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
     @State private var presentedPanel: PresentedPanel?
     @State private var scrubTarget: TimeInterval?
     @State private var touchScrubOrigin: TimeInterval?
-    @State private var panOriginFocus: FocusTarget??
+    /// Settled when a swipe begins, so it keeps one meaning until it ends.
+    @State private var panMode: PlayerSwipeMode?
     @State private var isCoverFlowVisible = false
     @State private var coverFlowIndex = 0
     @State private var coverFlowPanOrigin: Int?
@@ -257,7 +258,8 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
                 interceptsSelect: shouldInterceptSelect,
                 interceptsPlayPause: !chromeVisible && presentedPanel == nil && diagnostics == nil && coordinator.resumePrompt == nil,
                 // Taking it back on a playback tick would close the keyboard.
-                holdsFirstResponder: presentedPanel != .onlineSubtitles
+                holdsFirstResponder: presentedPanel != .onlineSubtitles,
+                blocksFocusSwipes: swipeMode != .movesFocus
             )
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
@@ -1307,13 +1309,6 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
         }
     }
 
-    private func handleCoverFlowPanEnded(_ translation: CGPoint) {
-        defer { coverFlowPanOrigin = nil }
-        if coverFlowPanOrigin == nil, translation.y < -80, abs(translation.y) > abs(translation.x) {
-            closeCoverFlow()
-        }
-    }
-
     private func playSelectedCover() {
         switch coordinator.siblingMediaState {
         case .failed:
@@ -1367,57 +1362,52 @@ private struct ImmersivePlaybackStage<VideoContent: View>: View {
         revealChrome()
     }
 
-    private func handleTouchPanChanged(_ translation: CGPoint) {
-        if isCoverFlowVisible {
-            handleCoverFlowPan(translation)
-            return
-        }
-        if panOriginFocus == nil { panOriginFocus = .some(focus) }
-        guard presentedPanel == nil, coordinator.resumePrompt == nil else { return }
-        guard max(abs(translation.x), abs(translation.y)) >= 24 else { return }
-        guard abs(translation.x) > abs(translation.y), isSeekable else { return }
-        guard !isPlaying else { return }
-        if touchScrubOrigin == nil {
-            touchScrubOrigin = scrubTarget ?? currentTime
-        }
-        guard let origin = touchScrubOrigin else { return }
-        scrubTarget = PlaybackPresentation.scrubTarget(
-            currentTime: origin,
-            horizontalTranslation: Double(translation.x),
-            duration: duration
+    private var swipeMode: PlayerSwipeMode {
+        PlayerSwipeMode(
+            isMenuOpen: presentedPanel != nil,
+            isFailed: coordinator.isTerminalFailure,
+            isShelfOpen: isCoverFlowVisible,
+            isAskingToResume: coordinator.resumePrompt != nil,
+            isTimelineFocused: focus == .timeline,
+            isSeekable: isSeekable
         )
-        focus = .timeline
-        revealChrome()
+    }
+
+    private func handleTouchPanChanged(_ translation: CGPoint) {
+        let mode = panMode ?? swipeMode
+        panMode = mode
+        switch mode {
+        case .movesFocus, .ignored:
+            break
+        case .browsesShelf:
+            handleCoverFlowPan(translation)
+        case .scrubs:
+            guard !isPlaying, isHorizontalSwipe(translation) || touchScrubOrigin != nil else { return }
+            let origin = touchScrubOrigin ?? displayTime
+            touchScrubOrigin = origin
+            scrubTarget = PlaybackPresentation.scrubTarget(
+                currentTime: origin,
+                horizontalTranslation: Double(translation.x),
+                duration: duration
+            )
+            revealChrome()
+        }
     }
 
     private func handleTouchPanEnded(_ translation: CGPoint) {
-        let originFocus = panOriginFocus ?? focus
-        panOriginFocus = nil
-        if isCoverFlowVisible {
-            handleCoverFlowPanEnded(translation)
-            return
-        }
-        defer { touchScrubOrigin = nil }
-        guard presentedPanel == nil, coordinator.resumePrompt == nil else { return }
-        guard max(abs(translation.x), abs(translation.y)) >= 24 else { return }
-        if scrubTarget != nil {
-            focus = .timeline
-            revealChrome()
-            return
-        }
-        let direction: MoveCommandDirection
-        if abs(translation.x) > abs(translation.y) {
-            direction = translation.x > 0 ? .right : .left
-        } else {
-            direction = translation.y > 0 ? .down : .up
-        }
-        if direction == .down, canOpenCoverFlow {
-            // Judge by where the swipe began: the focus engine may already have
-            // moved focus down into the transport row during the gesture.
-            if opensCoverFlow(from: originFocus) { openCoverFlow() }
-            return
-        }
-        handleMove(direction)
+        let mode = panMode ?? swipeMode
+        let hasScrubbed = touchScrubOrigin != nil
+        panMode = nil
+        touchScrubOrigin = nil
+        coverFlowPanOrigin = nil
+        // While playing, a swipe is one ten-second step, like a press.
+        guard mode == .scrubs, !hasScrubbed, focus == .timeline, isHorizontalSwipe(translation) else { return }
+        handleMove(translation.x > 0 ? .right : .left)
+    }
+
+    /// Long enough not to be the incidental touch of a clickpad press.
+    private func isHorizontalSwipe(_ translation: CGPoint) -> Bool {
+        abs(translation.x) >= 24 && abs(translation.x) > abs(translation.y)
     }
 
     private func handleSelectCommand() {
@@ -1753,6 +1743,7 @@ private struct MenuKeyCommandCapture: NSViewRepresentable {
     let interceptsSelect: Bool
     let interceptsPlayPause: Bool
     let holdsFirstResponder: Bool
+    let blocksFocusSwipes: Bool
 
     func makeNSView(context: Context) -> KeyMonitorView {
         let view = KeyMonitorView()
@@ -1833,6 +1824,7 @@ private struct MenuKeyCommandCapture: UIViewControllerRepresentable {
     let interceptsSelect: Bool
     let interceptsPlayPause: Bool
     let holdsFirstResponder: Bool
+    let blocksFocusSwipes: Bool
 
     func makeUIViewController(context: Context) -> MenuKeyCommandController {
         MenuKeyCommandController(
@@ -1845,7 +1837,8 @@ private struct MenuKeyCommandCapture: UIViewControllerRepresentable {
             interceptsDirectional: interceptsDirectional,
             interceptsSelect: interceptsSelect,
             interceptsPlayPause: interceptsPlayPause,
-            holdsFirstResponder: holdsFirstResponder
+            holdsFirstResponder: holdsFirstResponder,
+            blocksFocusSwipes: blocksFocusSwipes
         )
     }
 
@@ -1860,12 +1853,50 @@ private struct MenuKeyCommandCapture: UIViewControllerRepresentable {
         controller.interceptsSelect = interceptsSelect
         controller.interceptsPlayPause = interceptsPlayPause
         controller.holdsFirstResponder = holdsFirstResponder
+        controller.blocksFocusSwipes = blocksFocusSwipes
         controller.installPanGestureRecognizer()
         controller.claimFirstResponder()
     }
 }
 
-private final class MenuKeyCommandController: UIViewController {
+/// Watches clickpad presses without ever claiming one.
+private final class ClickpadPressRecognizer: UIGestureRecognizer {
+    /// The thumb is still moving for a moment after it lets the click go.
+    private static let settleTime: TimeInterval = 0.25
+
+    private let onPress: () -> Void
+    private var isPressed = false
+    private var releasedAt = -TimeInterval.infinity
+
+    var isClicking: Bool { isPressed || ProcessInfo.processInfo.systemUptime - releasedAt < Self.settleTime }
+
+    init(onPress: @escaping () -> Void) {
+        self.onPress = onPress
+        super.init(target: nil, action: nil)
+        allowedTouchTypes = []
+        allowedPressTypes = [UIPress.PressType.upArrow, .downArrow, .leftArrow, .rightArrow, .select]
+            .map { NSNumber(value: $0.rawValue) }
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        isPressed = true
+        onPress()
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { release() }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { release() }
+
+    private func release() {
+        isPressed = false
+        releasedAt = ProcessInfo.processInfo.systemUptime
+        state = .failed
+    }
+}
+
+private final class MenuKeyCommandController: UIViewController, UIGestureRecognizerDelegate {
     var onMenu: () -> Void
     var onDirectional: (MoveCommandDirection) -> Void
     var onSelect: () -> Void
@@ -1876,9 +1907,11 @@ private final class MenuKeyCommandController: UIViewController {
     var interceptsSelect: Bool
     var interceptsPlayPause: Bool
     var holdsFirstResponder: Bool
+    var blocksFocusSwipes: Bool
     private var panGestureRecognizer: UIPanGestureRecognizer?
+    private var clickRecognizer: ClickpadPressRecognizer?
 
-    init(onMenu: @escaping () -> Void, onDirectional: @escaping (MoveCommandDirection) -> Void, onSelect: @escaping () -> Void, onPlayPause: @escaping () -> Void, onPanChanged: @escaping (CGPoint) -> Void, onPanEnded: @escaping (CGPoint) -> Void, interceptsDirectional: Bool, interceptsSelect: Bool, interceptsPlayPause: Bool, holdsFirstResponder: Bool) {
+    init(onMenu: @escaping () -> Void, onDirectional: @escaping (MoveCommandDirection) -> Void, onSelect: @escaping () -> Void, onPlayPause: @escaping () -> Void, onPanChanged: @escaping (CGPoint) -> Void, onPanEnded: @escaping (CGPoint) -> Void, interceptsDirectional: Bool, interceptsSelect: Bool, interceptsPlayPause: Bool, holdsFirstResponder: Bool, blocksFocusSwipes: Bool) {
         self.onMenu = onMenu
         self.onDirectional = onDirectional
         self.onSelect = onSelect
@@ -1889,6 +1922,7 @@ private final class MenuKeyCommandController: UIViewController {
         self.interceptsSelect = interceptsSelect
         self.interceptsPlayPause = interceptsPlayPause
         self.holdsFirstResponder = holdsFirstResponder
+        self.blocksFocusSwipes = blocksFocusSwipes
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -1909,10 +1943,14 @@ private final class MenuKeyCommandController: UIViewController {
     }
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        // A thumb drifts while it clicks. A swipe starts over after the click,
+        // so clicking and then swiping without letting go still works.
+        let isClicking = clickRecognizer?.isClicking == true
+        if isClicking { recognizer.setTranslation(.zero, in: recognizer.view) }
         let translation = recognizer.translation(in: recognizer.view)
         switch recognizer.state {
         case .began, .changed:
-            onPanChanged(translation)
+            if !isClicking { onPanChanged(translation) }
         case .ended, .cancelled, .failed:
             onPanEnded(translation)
         default:
@@ -1924,14 +1962,28 @@ private final class MenuKeyCommandController: UIViewController {
         guard panGestureRecognizer == nil, let window = view.window else { return }
         let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         recognizer.cancelsTouchesInView = false
+        recognizer.delegate = self
         window.addGestureRecognizer(recognizer)
         panGestureRecognizer = recognizer
+
+        let clicks = ClickpadPressRecognizer { [weak self] in self?.onPanEnded(.zero) }
+        window.addGestureRecognizer(clicks)
+        clickRecognizer = clicks
+    }
+
+    /// tvOS turns swipes into focus moves with a pan of its own on this window.
+    /// Making that one wait for ours keeps a stray swipe from moving focus;
+    /// clickpad presses reach the focus engine another way and still work.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        blocksFocusSwipes && otherGestureRecognizer is UIPanGestureRecognizer
     }
 
     private func removePanGestureRecognizer() {
         guard let recognizer = panGestureRecognizer else { return }
         recognizer.view?.removeGestureRecognizer(recognizer)
         panGestureRecognizer = nil
+        if let clickRecognizer { clickRecognizer.view?.removeGestureRecognizer(clickRecognizer) }
+        clickRecognizer = nil
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

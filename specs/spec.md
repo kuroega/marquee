@@ -54,7 +54,9 @@ This document is the normative behavior source for the tvOS 17 milestone. The te
 
 ### TVOS-PLAY-004 — Ten-second seeking
 
-**Given** seekable playback, **when** the focused playback surface receives Siri Remote left/right or the user activates visible rewind/forward controls, **then** position MUST move by exactly minus/plus ten seconds and clamp to zero and known duration. Directional focus movement among controls MUST NOT seek.
+**Given** seekable playback, **when** the focused playback surface receives a Siri Remote left/right press or the user activates visible rewind/forward controls, **then** position MUST move by exactly minus/plus ten seconds and clamp to zero and known duration. Directional focus movement among controls MUST NOT seek.
+
+While a video is on screen, a swipe on the remote's touch surface MUST be ignored: it MUST NOT seek, move focus, show the controls, or open the folder shelf. The exceptions are a horizontal swipe on the focused progress bar, which scrubs, a horizontal swipe on the open folder shelf, which browses it, and swipes inside an open menu or the failure card, which move focus as usual. Clickpad presses MUST work everywhere, and the thumb's drift during a press MUST NOT count as a swipe.
 
 ### TVOS-PLAY-005 — Subtitle selection
 
