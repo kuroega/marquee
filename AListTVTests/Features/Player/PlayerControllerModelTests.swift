@@ -77,6 +77,39 @@ final class PlayerControllerModelTests: XCTestCase {
         XCTAssertEqual(PlaybackPresentation.scrubTarget(currentTime: startTarget, horizontalTranslation: -30, duration: 120), 0)
     }
 
+    func testSwipesOnlyCountOnTheFocusedProgressBarWhilePlaying() {
+        XCTAssertEqual(swipeMode(), .ignored)
+        XCTAssertEqual(swipeMode(isTimelineFocused: true), .scrubs)
+        XCTAssertEqual(swipeMode(isTimelineFocused: true, isSeekable: false), .ignored)
+        XCTAssertEqual(swipeMode(isAskingToResume: true), .ignored)
+        XCTAssertEqual(swipeMode(isAskingToResume: true, isTimelineFocused: true), .ignored)
+    }
+
+    func testSwipesStillWorkInMenusAndTheFolderShelf() {
+        XCTAssertEqual(swipeMode(isMenuOpen: true), .movesFocus)
+        XCTAssertEqual(swipeMode(isMenuOpen: true, isTimelineFocused: true), .movesFocus)
+        XCTAssertEqual(swipeMode(isFailed: true), .movesFocus)
+        XCTAssertEqual(swipeMode(isShelfOpen: true), .browsesShelf)
+    }
+
+    private func swipeMode(
+        isMenuOpen: Bool = false,
+        isFailed: Bool = false,
+        isShelfOpen: Bool = false,
+        isAskingToResume: Bool = false,
+        isTimelineFocused: Bool = false,
+        isSeekable: Bool = true
+    ) -> PlayerSwipeMode {
+        PlayerSwipeMode(
+            isMenuOpen: isMenuOpen,
+            isFailed: isFailed,
+            isShelfOpen: isShelfOpen,
+            isAskingToResume: isAskingToResume,
+            isTimelineFocused: isTimelineFocused,
+            isSeekable: isSeekable
+        )
+    }
+
     func testResumeTimeTextIncludesHours() {
         XCTAssertEqual(PlaybackPresentation.resumeTimeText(0), "00:00:00")
         XCTAssertEqual(PlaybackPresentation.resumeTimeText(3_723), "01:02:03")
