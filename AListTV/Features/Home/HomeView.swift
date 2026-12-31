@@ -216,7 +216,11 @@ struct HomeView: View {
             ModePicker(selection: mode, focusedMode: $focusedMode, identifierPrefix: "home.mode", onSelect: select)
         }
         .frame(height: 80)
+        // Coming in from below, tvOS only asks the outermost section for its
+        // default. Declared on the picker it is ignored, and focus lands on
+        // the icon buttons, which reach slightly lower than the modes.
         .focusSection()
+        .defaultFocus($focusedMode, mode, priority: .userInitiated)
     }
 
     // MARK: Behavior
@@ -298,7 +302,6 @@ private struct ModePicker<Mode: SwitcherOption>: View {
         .background(Color.black.opacity(0.25), in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
         .focusSection()
-        .defaultFocus(focusedMode, selection, priority: .userInitiated)
     }
 }
 
