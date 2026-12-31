@@ -137,6 +137,34 @@ The list content representation consumed by the client is:
 
 The app derives a missing `virtual_path` from the requested parent path and `name`; malformed names are rejected. Dates remain raw strings so server precision changes do not invalidate the envelope.
 
+## Shared TMDB metadata (`tvos-server` fork only)
+
+A store the app keeps its TMDB results in, so every device on the server shares them. The server treats payloads as opaque JSON. Stock AList has no such routes and answers with its web page, so the app keeps the metadata on the device.
+
+All three routes are `POST`, need authenticated headers and refuse guests. `kind` names the record type and version (`match.v2`, `movie.v1`, `show.v1`, `season.v1`, `genres.v1`), and `language` is the TMDB language. A `Revision` is an `Int64`; clients only compare it for equality.
+
+`/api/media_metadata/get` returns the entries that differ from what the client has. `known` maps each key to the client's revision, or 0. Keys the server doesn't have come back in `missing`; it never lists keys nobody asked for.
+
+```text
+{ "kind": String, "language": String, "known": { key: Revision } }
+-> { "entries": { key: { "revision": Revision, "payload": JSON } }, "missing": [key] }
+```
+
+`/api/media_metadata/save` stores entries. `base` is the revision a change replaces, or 0. An entry that changed since is left alone and returned in `conflicts`, unless `force` is true.
+
+```text
+{ "kind": String, "language": String, "force": Bool, "entries": { key: { "base": Revision, "payload": JSON } } }
+-> { "revision": Revision, "conflicts": { key: { "revision": Revision, "payload": JSON } } }
+```
+
+`/api/media_metadata/clear` removes every entry in every language. It needs an administrator; others get code 403.
+
+```text
+{} -> { "removed": Int64 }
+```
+
+Limits: 8 MB per request, 1000 entries, 512 KB per payload, 512 bytes per key.
+
 ## Repository evidence
 
 - `server/router.go` registers `POST /api/auth/login`, authenticated `GET /api/me`, and authenticated `/api/fs/list` and `/api/fs/get`.
@@ -144,3 +172,4 @@ The app derives a missing `virtual_path` from the requested parent path and `nam
 - `server/middlewares/auth.go::Auth` reads the raw `Authorization` value; `HandleSession` reads the same `Client-Id` for stable device sessions.
 - `server/handles/fsread.go::FsList` normalizes pagination with a 500-item maximum and emits `content`, `page`, `per_page`, and `has_more`.
 - `server/handles/fsread.go::FsGet` emits `raw_url`, including local `/p` proxy URLs or storage-provided direct URLs.
+- `server/handles/media_metadata.go` (`tvos-server` fork) implements `/api/media_metadata/get`, `/save` and `/clear`; `server/router.go` adds `AuthNotGuest` to all three and `AuthAdmin` to `/clear`.

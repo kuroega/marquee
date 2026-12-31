@@ -127,6 +127,49 @@ final class AListClientContractTests: XCTestCase {
         _ = try await makeClient().list(path: "/Movies", page: 1, perPage: 200, refresh: true)
     }
 
+    func testSharedMetadataRequestsAndReplies() async throws {
+        ContractURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/media_metadata/get")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "raw-token")
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.bodyData(for: request)) as? [String: Any])
+            XCTAssertEqual(object["kind"] as? String, "genres.v1")
+            XCTAssertEqual(object["language"] as? String, "zh-TW")
+            XCTAssertEqual(object["known"] as? [String: Int], ["movie": 0, "tv": 7])
+            return Self.response(for: request, status: 200, body: #"{"code":200,"message":"success","data":{"entries":{"movie":{"revision":1798637452506018,"payload":[{"id":18,"name":"劇情"}]},"other":{"revision":2,"payload":{"unreadable":true}}},"missing":["tv"]}}"#)
+        }
+        let page = try await makeClient().sharedMetadata(kind: "genres.v1", language: "zh-TW", known: ["movie": 0, "tv": 7], as: [TMDBGenre].self)
+        XCTAssertEqual(page.entries["movie"]?.payload, [TMDBGenre(id: 18, name: "劇情")])
+        XCTAssertEqual(page.entries["movie"]?.revision, 1_798_637_452_506_018)
+        XCTAssertEqual(page.entries["other"]?.revision, 2, "One entry the app can't read doesn't hide the others")
+        XCTAssertNil(page.entries["other"]?.payload)
+        XCTAssertEqual(page.missing, ["tv"])
+
+        ContractURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/media_metadata/save")
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.bodyData(for: request)) as? [String: Any])
+            XCTAssertEqual(object["force"] as? Bool, true)
+            let entry = try XCTUnwrap((object["entries"] as? [String: [String: Any]])?["movie"])
+            XCTAssertEqual(entry["base"] as? Int, 5)
+            XCTAssertEqual((entry["payload"] as? [[String: Any]])?.first?["name"] as? String, "Drama")
+            return Self.response(for: request, status: 200, body: #"{"code":200,"message":"success","data":{"revision":9,"conflicts":{}}}"#)
+        }
+        let receipt = try await makeClient().saveSharedMetadata(
+            kind: "genres.v1", language: "en-US", entries: ["movie": SharedMetadataChange(base: 5, payload: [TMDBGenre(id: 18, name: "Drama")])], force: true
+        )
+        XCTAssertEqual(receipt.revision, 9)
+
+        ContractURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/media_metadata/clear")
+            XCTAssertEqual(request.httpMethod, "POST")
+            return Self.response(for: request, status: 200, body: #"{"code":403,"message":"You are not an admin","data":null}"#)
+        }
+        await assertAPIError(.server(code: 403, message: "You are not an admin")) { try await self.makeClient().clearSharedMetadata() }
+
+        // A stock server answers unknown addresses with its web page.
+        ContractURLProtocol.handler = { Self.response(for: $0, status: 200, body: "<!doctype html>") }
+        await assertAPIError(.invalidResponse) { try await self.makeClient().clearSharedMetadata() }
+    }
+
     func testAuthenticatedHeaders() async throws {
         ContractURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "GET")

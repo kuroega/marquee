@@ -208,6 +208,7 @@ struct MacLibraryView: View {
         switch route {
         case let .title(title, focusPath):
             MacTitleDetailView(gallery: gallery, title: title, focusPath: focusPath)
+                .id(title)
         case let .collection(collection):
             MacPosterGridView(gallery: gallery, collection: collection, search: "")
                 .navigationTitle(gallery.collectionTitle(collection))
@@ -278,7 +279,7 @@ struct MacLibraryView: View {
                 for _ in 0..<40 where gallery.shelves.unindexed.isEmpty {
                     try? await Task.sleep(for: .milliseconds(250))
                 }
-                if let title = gallery.shelves.unindexed.first { gallery.fixMatch(for: title) }
+                if let title = gallery.shelves.unindexed.first { gallery.searchMetadata(for: title) }
             }
         }
     }

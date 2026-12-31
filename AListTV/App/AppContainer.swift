@@ -1,5 +1,10 @@
 import Combine
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 @MainActor
 final class AppContainer: ObservableObject {
@@ -46,6 +51,7 @@ final class AppContainer: ObservableObject {
     /// A Top Shelf card's request, held until a session is active.
     private var pendingLink: TopShelfLink?
     private var didAttemptRestore = false
+    private var activeObserver: AnyCancellable?
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         let credentialStore: any CredentialStore
@@ -174,6 +180,14 @@ final class AppContainer: ObservableObject {
             credentialStore: credentialStore,
             clientFactory: clientFactory
         )
+#if canImport(UIKit)
+        let didBecomeActive = UIApplication.didBecomeActiveNotification
+#else
+        let didBecomeActive = NSApplication.didBecomeActiveNotification
+#endif
+        activeObserver = NotificationCenter.default.publisher(for: didBecomeActive).sink { [weak self] _ in
+            self?.galleryViewModel?.appDidBecomeActive()
+        }
     }
 
     func restoreSession() async {

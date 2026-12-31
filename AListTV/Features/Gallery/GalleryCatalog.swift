@@ -12,6 +12,8 @@ struct GalleryMatch: Codable, Hashable, Sendable {
     var date: String?
     var rating: Double?
     var matchedAt: Date
+    /// The server's revision of this match; nil until the server has it.
+    var revision: Int64?
 
     static func unmatched(at date: Date = Date()) -> GalleryMatch {
         GalleryMatch(tmdbID: nil, genreIDs: [], matchedAt: date)
@@ -21,6 +23,14 @@ struct GalleryMatch: Codable, Hashable, Sendable {
     /// hits are kept until metadata is refreshed by hand.
     func isStale(now: Date = Date()) -> Bool {
         tmdbID == nil && now.timeIntervalSince(matchedAt) > 14 * 86_400
+    }
+
+    /// Whether this match, unknown to the server, should replace the one the
+    /// server has: a hit beats a miss, then the later of two different answers.
+    func supersedes(_ saved: GalleryMatch) -> Bool {
+        if tmdbID == saved.tmdbID { return false }
+        if tmdbID == nil || saved.tmdbID == nil { return saved.tmdbID == nil }
+        return matchedAt > saved.matchedAt
     }
 
     var year: Int? { date.flatMap { Int($0.prefix(4)) } }
@@ -132,6 +142,13 @@ struct GalleryCatalog: Sendable {
     func movie(_ id: String) -> GalleryMovie? { movieIndex[id].map { movies[$0] } }
     func show(_ id: String) -> GalleryShow? { showIndex[id].map { shows[$0] } }
     func title(forPath path: String) -> GalleryTitle? { titleByPath[path] }
+
+    func paths(for title: GalleryTitle) -> [String] {
+        switch title {
+        case let .movie(id): movie(id)?.paths ?? []
+        case let .show(id): show(id)?.paths ?? []
+        }
+    }
 
     func isIndexed(_ title: GalleryTitle) -> Bool {
         switch title {

@@ -114,12 +114,22 @@ struct IOSTitleDetailView: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
         return layout {
             playButton
-            HStack(spacing: 10) {
-                watchedButton
-                if case let .movie(id) = title, let movie = gallery.catalog.movie(id), movie.files.count > 1 {
-                    versionPicker(movie)
-                }
+            // The search button gets a shorter label where the row would wrap.
+            ViewThatFits(in: .horizontal) {
+                secondaryButtons(search: Label("Search Metadata", systemImage: "magnifyingglass"))
+                secondaryButtons(search: Label("Metadata", systemImage: "magnifyingglass"))
+                secondaryButtons(search: Image(systemName: "magnifyingglass"))
             }
+        }
+    }
+
+    private func secondaryButtons(search label: some View) -> some View {
+        HStack(spacing: 10) {
+            watchedButton
+            if case let .movie(id) = title, let movie = gallery.catalog.movie(id), movie.files.count > 1 {
+                versionPicker(movie)
+            }
+            if gallery.hasMetadata { searchMetadataButton(label) }
         }
     }
 
@@ -150,6 +160,14 @@ struct IOSTitleDetailView: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
+    }
+
+    private func searchMetadataButton(_ label: some View) -> some View {
+        Button { gallery.searchMetadata(for: title) } label: { label }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityLabel("Search Metadata")
+        .accessibilityIdentifier("gallery.detail.search-metadata")
     }
 
     /// Chooses which file of a movie the Play button plays.

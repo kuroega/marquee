@@ -9,6 +9,7 @@ struct IOSSettingsView: View {
     @ObservedObject private var downloads = DownloadStore.shared
     @State private var confirmSignOut = false
     @State private var confirmRemoveDownloads = false
+    @State private var confirmRefreshAll = false
 
     var body: some View {
         Form {
@@ -24,6 +25,11 @@ struct IOSSettingsView: View {
             Button("Delete All Downloads", role: .destructive, action: downloads.removeAll)
         } message: {
             Text("Videos stay on the server. Resume points are kept.")
+        }
+        .confirmationDialog("Refresh all metadata?", isPresented: $confirmRefreshAll, titleVisibility: .visible) {
+            Button("Refresh All", role: .destructive, action: gallery.cleanUpAndRefreshMetadata)
+        } message: {
+            Text("Every TMDB match, detail and poster is deleted, here and on the server for all your devices, then every title is looked up again. Your videos and watch history are kept.")
         }
         .confirmationDialog("Sign out of this server?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive, action: container.logout)
@@ -103,7 +109,7 @@ struct IOSSettingsView: View {
                 set: { gallery.setPrefersEnglishMetadata($0) }
             ))
             .disabled(!gallery.hasMetadata)
-            Button("Refresh All Metadata", action: gallery.cleanUpAndRefreshMetadata)
+            Button("Refresh All Metadata") { confirmRefreshAll = true }
                 .disabled(!gallery.hasMetadata || gallery.isScanning)
         } header: {
             Text("Metadata")

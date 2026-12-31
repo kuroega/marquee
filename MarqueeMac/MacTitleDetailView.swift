@@ -84,6 +84,14 @@ struct MacTitleDetailView: View {
                     HStack(spacing: 10) {
                         playButton
                         watchedButton
+                        if gallery.hasMetadata {
+                            Button { gallery.searchMetadata(for: title) } label: {
+                                Label("Search Metadata", systemImage: "magnifyingglass")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .help("Search TMDB for the right title")
+                        }
                     }
                     .padding(.top, 6)
                 }

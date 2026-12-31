@@ -44,15 +44,15 @@ struct TMDBShowResult: Decodable, Sendable {
     let popularity: Double?
 }
 
-struct TMDBCredits: Decodable, Sendable {
-    struct Cast: Decodable, Sendable, Identifiable {
+struct TMDBCredits: Codable, Sendable {
+    struct Cast: Codable, Sendable, Identifiable {
         let id: Int
         let name: String
         let character: String?
         let profilePath: String?
     }
 
-    struct Crew: Decodable, Sendable {
+    struct Crew: Codable, Sendable {
         let id: Int
         let name: String
         let job: String?
@@ -63,8 +63,8 @@ struct TMDBCredits: Decodable, Sendable {
     let crew: [Crew]?
 }
 
-struct TMDBImageSet: Decodable, Sendable {
-    struct Image: Decodable, Sendable {
+struct TMDBImageSet: Codable, Sendable {
+    struct Image: Codable, Sendable {
         let filePath: String
         let iso6391: String?
         let aspectRatio: Double?
@@ -76,10 +76,10 @@ struct TMDBImageSet: Decodable, Sendable {
     let backdrops: [Image]?
 }
 
-struct TMDBMovieDetail: Decodable, Sendable {
-    struct ReleaseDates: Decodable, Sendable {
-        struct Country: Decodable, Sendable {
-            struct Release: Decodable, Sendable { let certification: String? }
+struct TMDBMovieDetail: Codable, Sendable {
+    struct ReleaseDates: Codable, Sendable {
+        struct Country: Codable, Sendable {
+            struct Release: Codable, Sendable { let certification: String? }
             let iso31661: String
             let releaseDates: [Release]
         }
@@ -97,13 +97,13 @@ struct TMDBMovieDetail: Decodable, Sendable {
     let genres: [TMDBGenre]?
     let posterPath: String?
     let backdropPath: String?
-    let credits: TMDBCredits?
-    let images: TMDBImageSet?
-    let releaseDates: ReleaseDates?
+    var credits: TMDBCredits?
+    var images: TMDBImageSet?
+    var releaseDates: ReleaseDates?
 }
 
-struct TMDBShowDetail: Decodable, Sendable {
-    struct Season: Decodable, Sendable {
+struct TMDBShowDetail: Codable, Sendable {
+    struct Season: Codable, Sendable {
         let seasonNumber: Int
         let name: String?
         let episodeCount: Int?
@@ -111,15 +111,15 @@ struct TMDBShowDetail: Decodable, Sendable {
         let airDate: String?
     }
 
-    struct ContentRatings: Decodable, Sendable {
-        struct Rating: Decodable, Sendable {
+    struct ContentRatings: Codable, Sendable {
+        struct Rating: Codable, Sendable {
             let iso31661: String
             let rating: String?
         }
         let results: [Rating]
     }
 
-    struct Network: Decodable, Sendable { let name: String }
+    struct Network: Codable, Sendable { let name: String }
 
     let id: Int
     let name: String?
@@ -137,13 +137,13 @@ struct TMDBShowDetail: Decodable, Sendable {
     let backdropPath: String?
     let seasons: [Season]?
     let networks: [Network]?
-    let credits: TMDBCredits?
-    let images: TMDBImageSet?
+    var credits: TMDBCredits?
+    var images: TMDBImageSet?
     let contentRatings: ContentRatings?
 }
 
-struct TMDBSeasonDetail: Decodable, Sendable {
-    struct Episode: Decodable, Sendable {
+struct TMDBSeasonDetail: Codable, Sendable {
+    struct Episode: Codable, Sendable {
         let episodeNumber: Int
         let seasonNumber: Int
         let name: String?
@@ -183,5 +183,49 @@ extension TMDBImageSet {
             }
         }
         return nil
+    }
+}
+
+// MARK: - Sharing
+
+// TMDB's full answers run to hundreds of kilobytes, mostly artwork lists and
+// crew. The server keeps only what the detail pages show.
+
+extension TMDBCredits {
+    /// The cast a page lists, and the director.
+    var trimmed: TMDBCredits {
+        TMDBCredits(cast: cast.map { Array($0.prefix(30)) }, crew: crew?.filter { $0.job == "Director" })
+    }
+}
+
+extension TMDBImageSet {
+    /// Only the title logo a viewer in `language` sees.
+    func trimmed(language: String) -> TMDBImageSet {
+        let logo = preferredLogo(language: language)
+        return TMDBImageSet(logos: logos?.filter { $0.filePath == logo }, posters: nil, backdrops: nil)
+    }
+}
+
+extension TMDBMovieDetail {
+    func trimmed(language: String) -> TMDBMovieDetail {
+        var detail = self
+        detail.credits = credits?.trimmed
+        detail.images = images?.trimmed(language: language)
+        detail.releaseDates = releaseDates.map { dates in
+            ReleaseDates(results: dates.results.compactMap { country in
+                let rated = country.releaseDates.filter { $0.certification?.isEmpty == false }
+                return rated.isEmpty ? nil : .init(iso31661: country.iso31661, releaseDates: Array(rated.prefix(1)))
+            })
+        }
+        return detail
+    }
+}
+
+extension TMDBShowDetail {
+    func trimmed(language: String) -> TMDBShowDetail {
+        var detail = self
+        detail.credits = credits?.trimmed
+        detail.images = images?.trimmed(language: language)
+        return detail
     }
 }

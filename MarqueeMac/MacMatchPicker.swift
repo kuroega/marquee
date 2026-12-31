@@ -1,13 +1,5 @@
 import SwiftUI
 
-extension GalleryViewModel {
-    /// Opens the match picker for a title, named as its card shows it.
-    func fixMatch(for title: GalleryTitle) {
-        let name = card(for: title)?.title ?? parsedMedia(for: title)?.title ?? ""
-        matchPresenter.picker = GalleryMatchSubject(title: title, name: name)
-    }
-}
-
 /// The no-match prompt after a metadata refresh, the match picker sheet and
 /// the refresh notice, over the library window.
 struct MacMatchPresentation: ViewModifier {

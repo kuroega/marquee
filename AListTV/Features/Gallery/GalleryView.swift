@@ -12,6 +12,17 @@ struct GalleryView: View {
     @State private var focusedShelf: String?
     /// First card of the first shelf, where Menu brings focus back to.
     @FocusState private var isFirstCardFocused: Bool
+    /// The poster to focus when a page closes whose card has changed. Only
+    /// this one is bound, which leaves focus elsewhere to the system.
+    @State private var awaitedPoster: Poster?
+    @FocusState private var isAwaitedPosterFocused: Bool
+
+    private struct Poster: Hashable {
+        let shelf: String
+        let title: GalleryTitle
+    }
+
+    private static let shelfLimit = 24
 
     var body: some View {
         content
@@ -106,6 +117,9 @@ struct GalleryView: View {
                 // Menu from a lower shelf jumps back to the top one; from the
                 // top shelf it falls through to the home screen's handling.
                 .onExitCommand(perform: focusedShelf == firstShelf ? nil : { jumpToTop(proxy) })
+                .onAppear {
+                    if let title = viewModel.takeMovedTitle() { focusPoster(of: title, proxy) }
+                }
         }
     }
 
@@ -115,6 +129,29 @@ struct GalleryView: View {
         // before focusing its first card.
         proxy.scrollTo(firstShelf, anchor: .top)
         Task { @MainActor in isFirstCardFocused = true }
+    }
+
+    /// Focuses a title's poster, on the shelf last used if it is there.
+    private func focusPoster(of title: GalleryTitle, _ proxy: ScrollViewProxy) {
+        let shelves = viewModel.shelves
+        let all: [(String, [GalleryTitle])] = [
+            ("Unwatched", shelves.unwatched), ("TV Shows", shelves.shows.map { .show($0.id) }),
+            ("Movies", shelves.movies.map { .movie($0.id) }), ("Un-indexed", shelves.unindexed)
+        ]
+        let holding = all.filter { $0.1.prefix(Self.shelfLimit).contains(title) }.map(\.0)
+        guard let shelf = holding.first(where: { $0 == focusedShelf }) ?? holding.first else { return jumpToTop(proxy) }
+        proxy.scrollTo(shelf, anchor: .top)
+        awaitedPoster = Poster(shelf: shelf, title: title)
+        Task { @MainActor in
+            // Focus can't move here until the closing page is out of the way.
+            for _ in 0 ..< 10 {
+                isAwaitedPosterFocused = true
+                try? await Task.sleep(for: .milliseconds(100))
+                if isAwaitedPosterFocused { return }
+            }
+            // A poster far along its shelf isn't loaded and can't take it.
+            jumpToTop(proxy)
+        }
     }
 
     /// Id of the topmost shelf, matching the ids the shelves scroll by.
@@ -201,7 +238,7 @@ struct GalleryView: View {
     }
 
     private func posterShelf(title: String, titles: [GalleryTitle], collection: GalleryCollection) -> some View {
-        let limit = 24
+        let limit = Self.shelfLimit
         return GalleryShelf(title: title, count: titles.count) {
             ForEach(titles.prefix(limit), id: \.self) { item in
                 posterButton(item, shelf: title, isFirst: firstShelf == title && item == titles.first)
@@ -232,6 +269,7 @@ struct GalleryView: View {
             }
             .buttonStyle(.borderless)
             .focused($isFirstCardFocused, isFirst)
+            .focused($isAwaitedPosterFocused, awaitedPoster == Poster(shelf: shelf, title: title))
             .contextMenu { menu(for: title, playing: nil) }
             .accessibilityIdentifier("gallery.title.\(info.title)")
         }
@@ -805,7 +843,7 @@ struct GalleryTitleMenu: View {
     }
 }
 
-private extension View {
+extension View {
     /// Binds `binding` to this view only when `enabled`, so one card carries it.
     @ViewBuilder
     func focused(_ binding: FocusState<Bool>.Binding, _ enabled: Bool) -> some View {

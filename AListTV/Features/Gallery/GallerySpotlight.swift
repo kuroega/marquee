@@ -115,12 +115,7 @@ extension GalleryViewModel {
         return NowPlayingMetadata(title: info.title, subtitle: subtitle, artworkURLs: [info.backdropURL, info.posterURL].compactMap { $0 })
     }
 
-    func paths(for title: GalleryTitle) -> [String] {
-        switch title {
-        case let .movie(id): catalog.movie(id)?.paths ?? []
-        case let .show(id): catalog.show(id)?.paths ?? []
-        }
-    }
+    func paths(for title: GalleryTitle) -> [String] { catalog.paths(for: title) }
 
     func primaryFile(for title: GalleryTitle) -> LibraryFile? {
         switch title {
@@ -187,20 +182,7 @@ extension GalleryViewModel {
     /// TMDB match arrives or a local entry merges into a matched one.
     func refreshSpotlight() {
         guard let subject = spotlightSubject else { return }
-        let path = subject.path ?? paths(for: subject.title).first
-        if catalog.movie(id(of: subject.title)) == nil && catalog.show(id(of: subject.title)) == nil {
-            // The local entry was replaced by its matched one; follow the file.
-            guard let path, let title = catalog.title(forPath: path) else { return }
-            focus(title, path: subject.path, watching: subject.watching)
-        } else {
-            focus(subject.title, path: subject.path, watching: subject.watching)
-        }
-    }
-
-    private func id(of title: GalleryTitle) -> String {
-        switch title {
-        case let .movie(id), let .show(id): id
-        }
+        focus(subject.title, path: subject.path, watching: subject.watching)
     }
 
     /// Puts the most relevant title on stage before anything is focused.
