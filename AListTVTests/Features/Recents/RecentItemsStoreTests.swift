@@ -160,6 +160,23 @@ final class RecentsViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.entries.isEmpty)
     }
 
+    func testReturnFromPlayerFocusesOpenedEntryOnce() {
+        let defaults = makeDefaults()
+        let viewModel = makeViewModel(store: RecentItemsStore(defaults: defaults), progressStore: PlaybackProgressStore(defaults: defaults))
+        viewModel.recordOpen(file("/a.mp4"))
+        viewModel.recordOpen(file("/b.mp4"))
+
+        viewModel.open(viewModel.entries[1])
+        // Opening it moves it to the front, so its position is no guide.
+        viewModel.recordOpen(file("/a.mp4"))
+        viewModel.returnFocusToOpenedFile()
+        XCTAssertEqual(viewModel.requestedFocus, "/a.mp4")
+
+        viewModel.requestedFocus = nil
+        viewModel.returnFocusToOpenedFile()
+        XCTAssertNil(viewModel.requestedFocus)
+    }
+
     func testFormatting() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(RecentsFormatting.openedAt(now.addingTimeInterval(-20), now: now), "Just now")

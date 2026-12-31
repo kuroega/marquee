@@ -166,6 +166,26 @@ final class BrowserViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.focusedVirtualPath, "/Folder")
     }
 
+    func testReturnFromPlayerFocusesOpenedFileOnce() async throws {
+        let api = BrowserFakeAPI(responses: [
+            .success(path: "/", page: 1, value: DirectoryPage(content: [object("a", directory: false), object("b", directory: false)], hasMore: false, page: 1, perPage: 200))
+        ])
+        let viewModel = BrowserViewModel(api: api)
+        viewModel.loadInitial()
+        try await waitUntil { viewModel.items.count == 2 }
+
+        viewModel.open(viewModel.items[1])
+        // The player takes focus from the listing while it is up.
+        viewModel.focusedVirtualPath = nil
+        viewModel.returnFocusToOpenedFile()
+        XCTAssertEqual(viewModel.focusedVirtualPath, "/b")
+
+        // Playback started elsewhere must not pull focus to that file again.
+        viewModel.focusedVirtualPath = "/a"
+        viewModel.returnFocusToOpenedFile()
+        XCTAssertEqual(viewModel.focusedVirtualPath, "/a")
+    }
+
     func testKeepsParentListingsOnTheOpenFoldersPath() async throws {
         let folder = object("Folder", directory: true)
         let movie = object("Movie.mkv")
