@@ -106,7 +106,7 @@ final class AListTVUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["TV Shows"].exists)
         attachScreenshot(named: "gallery-unindexed")
 
-        focusSpatially(app.buttons["gallery.settings"])
+        focusLibrarySettings()
         remote.press(.select)
         XCTAssertTrue(app.buttons["gallery.settings.update"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["gallery.settings.rescan"].exists)
@@ -267,6 +267,69 @@ final class AListTVUITests: XCTestCase {
         // Menu on the tabs hands focus back to Files in the top bar.
         remote.press(.menu)
         waitForFocus(app.buttons["home.mode.files"])
+    }
+
+    func testUpFromFilesTabsLandsOnFilesInTopBar() {
+        login(username: "alice", openBrowse: false)
+        showFiles()
+        let recentsTab = app.buttons["files.mode.recents"]
+        let browseTab = app.buttons["files.mode.browse"]
+        let filesMode = app.buttons["home.mode.files"]
+        remote.press(.down)
+        waitForFocus(recentsTab)
+
+        // Up lands on the selected mode, not on the buttons at the far right.
+        remote.press(.up)
+        waitForFocus(filesMode)
+
+        remote.press(.down)
+        waitForFocus(recentsTab)
+        remote.press(.right)
+        waitForFocus(browseTab)
+        remote.press(.up)
+        waitForFocus(filesMode)
+
+        // Left and Right still reach everything else in the top bar.
+        remote.press(.right)
+        waitForFocus(app.buttons["home.subtitles"])
+        remote.press(.right)
+        waitForFocus(app.buttons["browser.logout"])
+        remote.press(.left)
+        waitForFocus(app.buttons["home.subtitles"])
+        remote.press(.left)
+        waitForFocus(filesMode)
+        remote.press(.left)
+        waitForFocus(app.buttons["home.mode.gallery"])
+    }
+
+    func testUpFromGalleryLandsOnGalleryInTopBar() {
+        login(username: "alice", openBrowse: false)
+        XCTAssertTrue(app.staticTexts["Un-indexed"].waitForExistence(timeout: 5))
+        let galleryMode = app.buttons["home.mode.gallery"]
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'gallery.title.' AND hasFocus == true")).firstMatch
+        for _ in 0..<4 where !card.exists {
+            remote.press(.down)
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        XCTAssertTrue(card.exists, "Focus should reach a Gallery card")
+        remote.press(.up)
+        waitForFocus(galleryMode)
+
+        // The library buttons sit right below Downloaded Subtitles and Sign
+        // Out, yet Up still lands on the selected mode.
+        focusLibrarySettings()
+        remote.press(.up)
+        waitForFocus(galleryMode)
+
+        // Coming back from the right stops at every button on the way.
+        remote.press(.right)
+        waitForFocus(app.buttons["home.mode.files"])
+        remote.press(.right)
+        waitForFocus(app.buttons["home.subtitles"])
+        remote.press(.left)
+        waitForFocus(app.buttons["home.mode.files"])
+        remote.press(.left)
+        waitForFocus(galleryMode)
     }
 
     func testOTPChallengeThenLogin() {
@@ -931,6 +994,14 @@ final class AListTVUITests: XCTestCase {
         let recentsTab = app.buttons["files.mode.recents"]
         XCTAssertTrue(recentsTab.waitForExistence(timeout: 3))
         XCTAssertTrue(recentsTab.isSelected, "Files should start on Recents")
+    }
+
+    /// Gallery's library buttons sit at the right, below Downloaded Subtitles,
+    /// so the way there from the fixture's single card is along the top bar.
+    private func focusLibrarySettings() {
+        focusSpatially(app.buttons["home.subtitles"])
+        remote.press(.down)
+        focusSpatially(app.buttons["gallery.settings"])
     }
 
     private func showBrowse() {
