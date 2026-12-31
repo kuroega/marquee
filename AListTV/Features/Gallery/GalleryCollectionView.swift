@@ -6,6 +6,10 @@ struct GalleryCollectionView: View {
     let collection: GalleryCollection
     let onReveal: (AListObject) -> Void
 
+    /// The poster to focus when a page closes whose card has changed.
+    @State private var awaitedTitle: GalleryTitle?
+    @FocusState private var isAwaitedTitleFocused: Bool
+
     private let columns = Array(repeating: GridItem(.fixed(206), spacing: 44, alignment: .top), count: 7)
 
     var body: some View {
@@ -38,6 +42,7 @@ struct GalleryCollectionView: View {
                                     PosterCardLabel(info: info, width: 206) { viewModel.focus(title) }
                                 }
                                 .buttonStyle(.borderless)
+                                .focused($isAwaitedTitleFocused, awaitedTitle == title)
                                 .contextMenu { GalleryTitleMenu(viewModel: viewModel, title: title, onReveal: onReveal) }
                                 .accessibilityIdentifier("gallery.collection.\(info.title)")
                             }
@@ -52,6 +57,18 @@ struct GalleryCollectionView: View {
             .scrollClipDisabled()
         }
         .ignoresSafeArea()
+        .onAppear {
+            guard let title = viewModel.takeMovedTitle() else { return }
+            // It may have left this collection with its new match.
+            awaitedTitle = titles.contains(title) ? title : titles.first
+            Task { @MainActor in
+                // Focus can't move here until the closing page is out of the way.
+                for _ in 0 ..< 10 where !isAwaitedTitleFocused {
+                    isAwaitedTitleFocused = true
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
 #if !os(macOS)
         .toolbar(.hidden, for: .navigationBar)
 #endif
@@ -137,7 +154,7 @@ struct GallerySettingsView: View {
                     icon: viewModel.hasMetadata ? "checkmark.seal.fill" : "exclamationmark.triangle.fill",
                     title: viewModel.hasMetadata ? "The Movie Database" : "No TMDB API key",
                     detail: viewModel.hasMetadata
-                        ? "Posters, artwork and details in \(viewModel.tmdb?.language ?? "en-US")."
+                        ? "Matches and details in \(viewModel.tmdb?.language ?? "en-US"), shared through your server when it supports it."
                         : "Copy Config/TMDB.local.plist.example to AListTV/Resources/TMDB.local.plist."
                 )
             }
@@ -182,7 +199,7 @@ struct GallerySettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Every TMDB match, cached response and poster is deleted, then every title is looked up on TMDB again. Your videos and watch history are kept.")
+                    Text("Every TMDB match, detail and poster is deleted, here and on the server for all your devices, then every title is looked up on TMDB again. Your videos and watch history are kept.")
                 }
             }
             .padding(.top, 8)

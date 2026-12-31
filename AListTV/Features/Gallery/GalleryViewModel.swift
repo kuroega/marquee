@@ -120,6 +120,10 @@ final class GalleryViewModel: ObservableObject {
     private let onPlay: @MainActor (AListObject) async -> Void
     private let onUnauthorized: @MainActor () async -> Void
     private let tmdbAPIKey: String?
+    private let tmdbSession: URLSession
+    private let responseCache: TMDBResponseCache
+    /// What the server keeps for every device; nil when the API has no store.
+    private let shared: SharedMetadataStore?
     /// Mirrors the Watching shelf onto the Top Shelf; nil when not shown there.
     private let topShelf: TopShelfWatchingStore?
     /// A file whose title opens once the library has loaded.
@@ -147,6 +151,8 @@ final class GalleryViewModel: ObservableObject {
 
     /// Titles waiting for a TMDB lookup, by match key.
     private var matchQueue: [String: ParsedMedia] = [:]
+    /// Queued titles the server has not been asked about yet.
+    private var unaskedKeys = Set<String>()
     private var matchingKeys = Set<String>()
     private var matchesDone = 0
     /// False until the stored matches for the current language are loaded.
@@ -154,6 +160,13 @@ final class GalleryViewModel: ObservableObject {
     private var matchTask: Task<Void, Never>?
     /// Bumped whenever matching restarts (language switch, refresh).
     private var matchGeneration = 0
+    private var syncTask: Task<Void, Never>?
+    private var lastSync = Date.distantPast
+    /// The last upload to the server; each waits for the one before it.
+    private var uploadTask: Task<Void, Never>?
+    /// Videos just renamed, old path to new, so open pages can follow them.
+    private var renamedPaths: [String: String] = [:]
+    private var movedTitle: GalleryTitle?
 
     private var movieDetails: [Int: TMDBMovieDetail] = [:]
     private var showDetails: [Int: TMDBShowDetail] = [:]
@@ -173,6 +186,8 @@ final class GalleryViewModel: ObservableObject {
         baseURL: URL,
         username: String,
         tmdbAPIKey: String?,
+        tmdbSession: URLSession = TMDBClient.defaultSession,
+        responseCache: TMDBResponseCache = TMDBResponseCache(),
         topShelf: TopShelfWatchingStore? = nil,
         onPlay: @escaping @MainActor (AListObject) async -> Void = { _ in },
         onUnauthorized: @escaping @MainActor () async -> Void = {}
@@ -183,18 +198,22 @@ final class GalleryViewModel: ObservableObject {
         self.recentItemsStore = recentItemsStore
         account = RecentItemsAccount(baseURL: baseURL.absoluteString, username: username)
         self.tmdbAPIKey = tmdbAPIKey
+        self.tmdbSession = tmdbSession
+        self.responseCache = responseCache
+        shared = (api as? any MetadataGateway).map(SharedMetadataStore.init(gateway:))
         self.topShelf = topShelf
-        tmdb = Self.makeClient(apiKey: tmdbAPIKey, englishOnly: store.prefersEnglishMetadata)
         self.onPlay = onPlay
         self.onUnauthorized = onUnauthorized
         roots = store.roots
         excluded = store.excluded
+        tmdb = makeClient()
     }
 
     deinit {
         loadTask?.cancel()
         scanTask?.cancel()
         matchTask?.cancel()
+        syncTask?.cancel()
         rebuildTask?.cancel()
     }
 
@@ -206,6 +225,7 @@ final class GalleryViewModel: ObservableObject {
             guard isLoaded else { return }
             // Retries titles a paused or failed run left without a match.
             enqueueMatches(for: files.values)
+            syncMatches()
             if !isScanning, let mode = dueScanMode() { startScan(mode) }
             return
         }
@@ -240,8 +260,16 @@ final class GalleryViewModel: ObservableObject {
             self.phase = .ready
             self.onIndexChanged?()
             self.enqueueMatches(for: self.files.values)
+            self.syncMatches(force: true)
             if let mode = self.dueScanMode() { self.startScan(mode) }
         }
+    }
+
+    /// The app came back to the front: another device may have looked titles
+    /// up, refreshed them or picked other matches meanwhile.
+    func appDidBecomeActive() {
+        guard isLoaded else { return }
+        syncMatches()
     }
 
     /// Nil while the stored library is fresh enough to show as it is.
@@ -268,6 +296,7 @@ final class GalleryViewModel: ObservableObject {
             startLoading()
             return
         }
+        if bypassServerCache { syncMatches(force: true) }
         startScan(mode, bypassServerCache: bypassServerCache)
     }
 
@@ -364,6 +393,7 @@ final class GalleryViewModel: ObservableObject {
         }
         // Titles that failed to reach TMDB, or misses due a retry, go again.
         enqueueMatches(for: files.values)
+        syncMatches()
     }
 
     /// Mirrors the store's clean-up at the end of a complete scan: titles no
@@ -385,23 +415,41 @@ final class GalleryViewModel: ObservableObject {
     func setPrefersEnglishMetadata(_ english: Bool) {
         guard english != store.prefersEnglishMetadata else { return }
         store.prefersEnglishMetadata = english
-        tmdb = Self.makeClient(apiKey: tmdbAPIKey, englishOnly: english)
+        tmdb = makeClient()
         resetMetadata()
     }
 
-    private static func makeClient(apiKey: String?, englishOnly: Bool) -> TMDBClient? {
-        apiKey.map { TMDBClient(apiKey: $0, language: englishOnly ? "en-US" : TMDBConfiguration.language()) }
+    private func makeClient() -> TMDBClient? {
+        tmdbAPIKey.map {
+            TMDBClient(apiKey: $0, language: store.prefersEnglishMetadata ? "en-US" : TMDBConfiguration.language(), session: tmdbSession, cache: responseCache)
+        }
     }
 
-    /// Force clean-up: forgets every stored TMDB match (in every language),
-    /// every cached TMDB response and all downloaded artwork, then looks the
-    /// whole library up again from scratch. The video index is kept.
+    /// Force clean-up: forgets every stored TMDB match and detail (in every
+    /// language) on the server and here, every cached TMDB response and all
+    /// downloaded artwork, then looks the whole library up again from
+    /// scratch. The video index is kept, and so is everything else when the
+    /// server refuses.
     func cleanUpAndRefreshMetadata() {
         stopMatching()
-        database.removeAllMatches()
-        ArtworkPipeline.shared.removeAll()
         Task {
-            await TMDBResponseCache().removeAll()
+            // Nothing found before may reach the server once it is empty.
+            await uploadTask?.value
+            do {
+                try await shared?.clear()
+            } catch {
+                let reason = if case AListAPIError.server(code: 403, _) = error {
+                    "Only an administrator can remove the metadata kept on the server."
+                } else {
+                    "Couldn’t remove the metadata kept on the server. Nothing was changed."
+                }
+                resetMetadata()
+                await showNotice(reason)
+                return
+            }
+            database.removeAllMatches()
+            ArtworkPipeline.shared.removeAll()
+            await responseCache.removeAll()
             resetMetadata()
         }
     }
@@ -409,8 +457,11 @@ final class GalleryViewModel: ObservableObject {
     private func stopMatching() {
         matchTask?.cancel()
         matchTask = nil
+        syncTask?.cancel()
+        syncTask = nil
         matchGeneration += 1
         matchQueue.removeAll()
+        unaskedKeys.removeAll()
         matchingKeys.removeAll()
         matchesDone = 0
         matchProgress = nil
@@ -439,7 +490,15 @@ final class GalleryViewModel: ObservableObject {
             self.matchesReady = true
             self.rebuildCatalog()
             self.enqueueMatches(for: self.files.values)
+            self.syncMatches(force: true)
         }
+    }
+
+    /// Shows the outcome of something done by hand for a few seconds.
+    private func showNotice(_ notice: String) async {
+        refreshNotice = notice
+        try? await Task.sleep(for: .seconds(4))
+        if refreshNotice == notice { refreshNotice = nil }
     }
 
     // MARK: Refreshing one title
@@ -505,6 +564,14 @@ final class GalleryViewModel: ObservableObject {
             guard self.matchGeneration == generation, self.metadataLanguage == language else { return }
             self.matches.merge(refreshed) { $1 }
             self.database.saveMatches(refreshed, language: language)
+            self.upload(refreshed, language: language, force: true)
+            if let shared = self.shared {
+                Task {
+                    for (id, detail) in movies { await shared.save(detail.trimmed(language: language), kind: SharedMetadataStore.Kind.movie, key: String(id), language: language) }
+                    for (id, detail) in shows { await shared.save(detail.trimmed(language: language), kind: SharedMetadataStore.Kind.show, key: String(id), language: language) }
+                    for (key, detail) in seasonInfo { await shared.save(detail, kind: SharedMetadataStore.Kind.season, key: key, language: language) }
+                }
+            }
             self.movieDetails.merge(movies) { $1 }
             self.showDetails.merge(shows) { $1 }
             self.seasonDetails.merge(seasonInfo) { $1 }
@@ -524,9 +591,7 @@ final class GalleryViewModel: ObservableObject {
                 }
             case nil: notice = "Refreshed “\(name)”."
             }
-            self.refreshNotice = notice
-            try? await Task.sleep(for: .seconds(4))
-            if self.refreshNotice == notice { self.refreshNotice = nil }
+            await self.showNotice(notice)
         }
     }
 
@@ -537,6 +602,12 @@ final class GalleryViewModel: ObservableObject {
     }
 
     // MARK: Choosing a match by hand
+
+    /// Opens the picker that searches TMDB for a title, named as its card shows it.
+    func searchMetadata(for title: GalleryTitle) {
+        let name = card(for: title)?.title ?? parsedMedia(for: title)?.title ?? ""
+        matchPresenter.picker = GalleryMatchSubject(title: title, name: name)
+    }
 
     /// Every key the title's files were looked up under.
     private func matchKeys(for title: GalleryTitle) -> Set<String> {
@@ -636,6 +707,7 @@ final class GalleryViewModel: ObservableObject {
         for key in oldKeys { stored[key] = proposal.match }
         let videoRenames = Set(proposal.plan.groups.map(\.video))
         for rename in outcome.renamed where videoRenames.contains(rename) {
+            renamedPaths[rename.path] = rename.newPath
             movePlaybackState(from: rename.path, to: rename.newPath, name: rename.newName)
             guard let file = files.removeValue(forKey: rename.path) else { continue }
             let moved = LibraryFile(path: rename.newPath, name: rename.newName, size: file.size, modified: file.modified, parsed: MediaNameParser.parse(path: rename.newPath))
@@ -646,8 +718,10 @@ final class GalleryViewModel: ObservableObject {
         matches.merge(stored) { $1 }
         for key in stored.keys { matchQueue[key] = nil }
         database.saveMatches(stored, language: metadataLanguage)
+        upload(stored, language: metadataLanguage, force: true)
         updateMatchProgress()
         rebuildCatalog()
+        renamedPaths = [:]
         reloadWatchState()
         if !outcome.renamed.isEmpty {
             // The store still lists the old names; relist those folders.
@@ -901,14 +975,18 @@ final class GalleryViewModel: ObservableObject {
 
     func movieDetail(_ id: Int) async -> TMDBMovieDetail? {
         if let cached = movieDetails[id] { return cached }
-        guard let tmdb, let detail = try? await tmdb.movie(id: id) else { return nil }
+        guard let detail = await sharedDetail(
+            SharedMetadataStore.Kind.movie, key: String(id), fetch: { try await $0.movie(id: id) }, trim: { $0.trimmed(language: $1) }
+        ) else { return nil }
         movieDetails[id] = detail
         return detail
     }
 
     func showDetail(_ id: Int) async -> TMDBShowDetail? {
         if let cached = showDetails[id] { return cached }
-        guard let tmdb, let detail = try? await tmdb.show(id: id) else { return nil }
+        guard let detail = await sharedDetail(
+            SharedMetadataStore.Kind.show, key: String(id), fetch: { try await $0.show(id: id) }, trim: { $0.trimmed(language: $1) }
+        ) else { return nil }
         showDetails[id] = detail
         return detail
     }
@@ -916,9 +994,40 @@ final class GalleryViewModel: ObservableObject {
     func seasonDetail(showID: Int, season: Int) async -> TMDBSeasonDetail? {
         let key = "\(showID)-\(season)"
         if let cached = seasonDetails[key] { return cached }
-        guard let tmdb, let detail = try? await tmdb.season(showID: showID, number: season) else { return nil }
+        guard let detail = await sharedDetail(
+            SharedMetadataStore.Kind.season, key: key, fetch: { try await $0.season(showID: showID, number: season) }
+        ) else { return nil }
         seasonDetails[key] = detail
         return detail
+    }
+
+    /// The server's copy, else TMDB's, which the server then keeps for the
+    /// other devices. A copy older than `maxAge` is shown all the same, since
+    /// TMDB may be out of reach here, and replaced for the next time.
+    /// Nil after a language switch meanwhile.
+    private func sharedDetail<Detail: Codable & Sendable>(
+        _ kind: String,
+        key: String,
+        maxAge: TimeInterval = 7 * 86_400,
+        fetch: @escaping @Sendable (TMDBClient) async throws -> Detail,
+        trim: @escaping @Sendable (Detail, String) -> Detail = { detail, _ in detail }
+    ) async -> Detail? {
+        guard let tmdb else { return nil }
+        let language = tmdb.language
+        let shared = shared
+        let update = { @Sendable () async -> Detail? in
+            guard let fresh = try? await fetch(tmdb) else { return nil }
+            if let shared { Task { await shared.save(trim(fresh, language), kind: kind, key: key, language: language) } }
+            return fresh
+        }
+        let detail: Detail?
+        if let saved = await shared?.document(Detail.self, kind: kind, key: key, language: language) {
+            detail = saved.value
+            if Date().timeIntervalSince(saved.savedAt) > maxAge { Task { _ = await update() } }
+        } else {
+            detail = await update()
+        }
+        return self.tmdb === tmdb ? detail : nil
     }
 
     // MARK: Lookups
@@ -996,10 +1105,39 @@ final class GalleryViewModel: ObservableObject {
     }
 
     private func apply(_ catalog: GalleryCatalog) {
+        let previous = self.catalog
         self.catalog = catalog
+        followTitles(from: previous)
         rebuildShelves()
         refreshSpotlight()
         revealPendingTitle()
+    }
+
+    /// A title's ID changes with its match. Open pages and the spotlight move
+    /// to the new ID instead of going blank.
+    private func followTitles(from previous: GalleryCatalog) {
+        let current = { (path: String) in self.renamedPaths[path] ?? path }
+        /// Where the files of a title that is gone went; nil if it is still there.
+        let moved = { (title: GalleryTitle, path: String?) -> GalleryTitle? in
+            guard self.catalog.paths(for: title).isEmpty else { return nil }
+            return ([path].compactMap { $0 } + previous.paths(for: title)).lazy.compactMap { self.catalog.title(forPath: current($0)) }.first
+        }
+        let followed = path.map { route -> GalleryRoute in
+            guard case let .title(title, focusPath) = route, let new = moved(title, focusPath) else { return route }
+            movedTitle = new
+            return .title(new, focusPath: focusPath.map(current))
+        }
+        if followed != path { path = followed }
+        if let subject = spotlightSubject, let new = moved(subject.title, subject.path) {
+            spotlightSubject = (new, subject.path.map(current), subject.watching)
+        }
+    }
+
+    /// The title of an open page whose card changed underneath it: the wall it
+    /// was opened from can't return focus to the old card by itself.
+    func takeMovedTitle() -> GalleryTitle? {
+        defer { movedTitle = nil }
+        return movedTitle
     }
 
     private func rebuildShelves() {
@@ -1100,10 +1238,11 @@ final class GalleryViewModel: ObservableObject {
     // MARK: Metadata
 
     private func loadGenres() {
-        guard let tmdb else { return }
+        guard tmdb != nil else { return }
         Task { [weak self] in
-            guard let genres = try? await tmdb.movieGenres() else { return }
-            guard let self, self.tmdb === tmdb else { return }
+            guard let self, let genres = await self.sharedDetail(
+                SharedMetadataStore.Kind.genres, key: "movie", maxAge: 30 * 86_400, fetch: { try await $0.movieGenres() }
+            ) else { return }
             self.genreNames = Dictionary(genres.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             self.rebuildShelves()
         }
@@ -1122,6 +1261,7 @@ final class GalleryViewModel: ObservableObject {
                 continue
             }
             matchQueue[key] = file.parsed
+            unaskedKeys.insert(key)
         }
         updateMatchProgress()
         startMatching()
@@ -1141,6 +1281,141 @@ final class GalleryViewModel: ObservableObject {
         }
     }
 
+    // MARK: Sharing with other devices
+
+    /// The app asks the server about titles it already knows this often at most,
+    /// unless the viewer asks for an update.
+    private static let syncInterval: TimeInterval = 60
+
+    /// Picks up what other devices matched, refreshed or cleared, and sends
+    /// the server matches only this device has.
+    private func syncMatches(force: Bool = false) {
+        guard let shared, tmdb != nil, matchesReady, syncTask == nil,
+              force || Date().timeIntervalSince(lastSync) > Self.syncInterval else { return }
+        let known = knownRevisions()
+        // Before the first scan there is no title to ask about.
+        guard !known.isEmpty else { return }
+        lastSync = Date()
+        let generation = matchGeneration
+        let language = metadataLanguage
+        syncTask = Task { [weak self] in
+            await shared.recheckSupport()
+            if let reply = try? await shared.matches(known: known, language: language) {
+                await self?.reconcile(reply, language: language, generation: generation)
+            }
+            guard let self, self.matchGeneration == generation else { return }
+            self.syncTask = nil
+        }
+    }
+
+    /// The server's revision of every match in the library, 0 for those it
+    /// has not seen.
+    private func knownRevisions() -> [String: Int64] {
+        var known: [String: Int64] = [:]
+        for file in files.values {
+            let key = GalleryMatchKey.key(for: file.parsed)
+            if let match = matches[key] { known[key] = match.revision ?? 0 }
+        }
+        return known
+    }
+
+    /// Takes queued titles another device already looked up from the server,
+    /// so only titles new to every device go to TMDB.
+    private func adoptQueuedMatches(language: String, generation: Int) async {
+        guard let shared else { return }
+        while !unaskedKeys.isEmpty {
+            var known: [String: Int64] = [:]
+            for key in unaskedKeys where matchQueue[key] != nil { known[key] = matches[key]?.revision ?? 0 }
+            unaskedKeys.removeAll()
+            guard !known.isEmpty, let reply = try? await shared.matches(known: known, language: language) else { return }
+            await reconcile(reply, language: language, generation: generation)
+            guard matchGeneration == generation else { return }
+        }
+    }
+
+    private func reconcile(_ reply: SharedMetadataStore.Matches, language: String, generation: Int) async {
+        guard matchGeneration == generation else { return }
+        var adopted: [String: GalleryMatch] = [:]
+        var unsent: [String: GalleryMatch] = [:]
+        var bases: [String: Int64] = [:]
+        for (key, saved) in reply.found {
+            if let mine = matches[key], mine.revision == nil, mine.supersedes(saved) {
+                unsent[key] = mine
+                bases[key] = saved.revision
+            } else {
+                adopted[key] = saved
+            }
+        }
+        var cleared = Set<String>()
+        for key in reply.missing where matchQueue[key] == nil && !matchingKeys.contains(key) {
+            guard let mine = matches[key] else { continue }
+            if mine.revision == nil { unsent[key] = mine } else { cleared.insert(key) }
+        }
+        adopt(adopted, language: language)
+        upload(unsent, language: language, replacing: bases)
+
+        // The server had these once: another device cleaned up. They are
+        // looked up afresh, and stay on the shelves until an answer arrives.
+        guard !cleared.isEmpty else { return }
+        await responseCache.removeAll()
+        guard matchGeneration == generation else { return }
+        for file in files.values {
+            let key = GalleryMatchKey.key(for: file.parsed)
+            guard cleared.contains(key), !matchingKeys.contains(key), matchQueue[key]?.year == nil else { continue }
+            matchQueue[key] = file.parsed
+        }
+        updateMatchProgress()
+        startMatching()
+    }
+
+    /// Puts the server's matches in place of this device's.
+    private func adopt(_ saved: [String: GalleryMatch], language: String) {
+        guard !saved.isEmpty else { return }
+        for (key, match) in saved {
+            for id in [matches[key]?.tmdbID, match.tmdbID].compactMap({ $0 }) { forgetDetails(id, key: key) }
+            matches[key] = match
+            if !match.isStale() { matchQueue[key] = nil }
+        }
+        database.saveMatches(saved, language: language)
+        updateMatchProgress()
+        scheduleRebuild()
+    }
+
+    /// Whoever saved a new match may have refreshed its details with it.
+    private func forgetDetails(_ id: Int, key: String) {
+        if key.hasPrefix("movie|") {
+            movieDetails[id] = nil
+        } else {
+            showDetails[id] = nil
+            seasonDetails = seasonDetails.filter { !$0.key.hasPrefix("\(id)-") }
+        }
+    }
+
+    /// Sends matches made here to the server. One that another device changed
+    /// since the revision in `bases` gives way to that change, unless forced.
+    /// What can't be sent now goes with the next sync.
+    private func upload(_ made: [String: GalleryMatch], language: String, replacing bases: [String: Int64] = [:], force: Bool = false) {
+        guard let shared, !made.isEmpty else { return }
+        let generation = matchGeneration
+        let previous = uploadTask
+        uploadTask = Task { [weak self] in
+            await previous?.value
+            guard let results = try? await shared.save(made, replacing: bases, force: force, language: language),
+                  let self, self.matchGeneration == generation else { return }
+            for result in results {
+                var sent: [String: GalleryMatch] = [:]
+                for key in result.saved where self.matches[key] == made[key] {
+                    self.matches[key]?.revision = result.revision
+                    sent[key] = self.matches[key]
+                }
+                self.database.saveMatches(sent, language: language)
+                self.adopt(result.conflicts, language: language)
+            }
+        }
+    }
+
+    // MARK: Matching
+
     /// Lookups wait on TMDB round trips, not the CPU, so many run at once;
     /// the client's gate keeps the requests themselves within TMDB's limits.
     static let concurrentMatches = 24
@@ -1154,13 +1429,26 @@ final class GalleryViewModel: ObservableObject {
         var issue: String?
         var stopped = false
         var unsaved: [String: GalleryMatch] = [:]
+        /// What each lookup set out to replace.
+        var replaced: [String: GalleryMatch] = [:]
+        let save = { [self] in
+            database.saveMatches(unsaved, language: language)
+            upload(unsaved, language: language, replacing: replaced.filter { unsaved[$0.key] != nil }.compactMapValues(\.revision))
+            unsaved.removeAll()
+        }
         var lastSave = Date()
         var networkFailures = 0
         await withTaskGroup(of: (String, Result<GalleryMatch, Error>).self) { group in
             var running = 0
             while true {
+                if !stopped { await adoptQueuedMatches(language: language, generation: generation) }
+                guard generation == matchGeneration else {
+                    group.cancelAll()
+                    return
+                }
                 while running < Self.concurrentMatches, !stopped, let next = matchQueue.popFirst() {
                     matchingKeys.insert(next.key)
+                    replaced[next.key] = matches[next.key]
                     running += 1
                     group.addTask {
                         do {
@@ -1182,8 +1470,8 @@ final class GalleryViewModel: ObservableObject {
                 switch result {
                 case let .success(match):
                     networkFailures = 0
-                    // A title matched by hand meanwhile keeps that match.
-                    if match.tmdbID != nil || matches[key]?.tmdbID == nil {
+                    // A match picked by hand or by another device meanwhile stays.
+                    if matches[key] == replaced[key] {
                         matches[key] = match
                         unsaved[key] = match
                     }
@@ -1205,8 +1493,7 @@ final class GalleryViewModel: ObservableObject {
                 }
                 updateMatchProgress()
                 if unsaved.count >= 50 || Date().timeIntervalSince(lastSave) > 1 {
-                    database.saveMatches(unsaved, language: language)
-                    unsaved.removeAll()
+                    save()
                     lastSave = Date()
                 }
                 // Fill posters in as they land without rebuilding on every reply.
@@ -1215,7 +1502,7 @@ final class GalleryViewModel: ObservableObject {
         }
         // A restart (language switch, clean-up) drops what this run has not saved.
         guard generation == matchGeneration else { return }
-        database.saveMatches(unsaved, language: language)
+        save()
         matchTask = nil
         rebuildCatalog()
         if let issue { metadataIssue = issue }

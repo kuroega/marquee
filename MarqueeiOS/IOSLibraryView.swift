@@ -57,6 +57,7 @@ struct IOSLibraryView: View {
             .tag(IOSTab.settings)
         }
         .environment(\.iosActions, actions)
+        .modifier(IOSMatchPresentation(presenter: gallery.matchPresenter, gallery: gallery))
         .onAppear {
             gallery.onAppear()
 #if DEBUG
@@ -83,6 +84,7 @@ struct IOSLibraryView: View {
         switch route {
         case let .title(title, focusPath):
             IOSTitleDetailView(gallery: gallery, title: title, focusPath: focusPath)
+                .id(title)
         case let .collection(collection):
             IOSPosterGridView(gallery: gallery, collection: collection)
         }

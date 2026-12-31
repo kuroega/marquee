@@ -70,7 +70,7 @@ flowchart TB
         VMs["View models<br/>ConnectionViewModel · BrowserViewModel<br/>RecentsViewModel · GalleryViewModel · GalleryNavigator<br/>GalleryMatchPickerModel"]
         Player["PlayerCoordinator<br/>engine choice, resume, subtitles,<br/>skip opening/ending, autoplay"]
         Engines["Engine adapters behind PlayerControlling<br/>MPVPlayerControllerAdapter · VLCPlayerControllerAdapter<br/>NativePlayerControllerAdapter (AVPlayer)"]
-        Services["Services<br/>AListClient · TMDBClient · CredentialStore<br/>GalleryDatabase (SQLite) · LibraryScanner · MediaNameParser"]
+        Services["Services<br/>AListClient · TMDBClient · CredentialStore<br/>GalleryDatabase (SQLite) · SharedMetadataStore<br/>LibraryScanner · MediaNameParser"]
         Stores["Local stores (UserDefaults)<br/>PlaybackProgressStore · RecentItemsStore<br/>PlaybackEngineStore · SkipSegmentsStore · SubtitleAppearanceStore"]
         Sync["WatchHistorySync · CloudWatchHistoryTransport<br/>CloudKit, opt-in"]
         Compat["App/PlatformCompat.swift<br/>PlatformView · PlatformImage · HostedPlatformView"]
@@ -138,6 +138,33 @@ sequenceDiagram
 | Top Shelf | Extension reads the *Watching* snapshot from the App Group | None. The snapshot is saved but no shelf is reloaded. | `#if canImport(TVServices)` in `App/TopShelf.swift`. |
 | Sync state file | Caches directory, because tvOS may purge Application Support | Application Support | `#if os(tvOS)` in `WatchHistorySync`. |
 
+## Shared metadata
+
+The app searches and matches on TMDB, and the AList server keeps the results, so every device signed in to that server uses the same ones.
+
+```mermaid
+sequenceDiagram
+    participant VM as GalleryViewModel
+    participant DB as GalleryDatabase (on device)
+    participant SV as AList server
+    participant T as TMDB
+
+    VM->>DB: load known matches, show them
+    VM->>SV: ask for changes and for unmatched titles
+    SV-->>VM: matches other devices saved
+    VM->>T: search only for titles the server doesn't have
+    VM->>DB: save
+    VM->>SV: save for the other devices
+```
+
+- **What is stored.** Matches, movie, show and season details, and genre names, one set per TMDB language. Devices share only when they use the same metadata language. Artwork files still come from TMDB's image servers and are cached on each device.
+- **When it syncs.** After a scan, when the gallery appears, and when the app becomes active, at most once a minute. *Update Library* and *Rescan All* always sync. Details come from memory, then the server, then TMDB. An old server copy is shown at once and renewed in the background.
+- **Changes on two devices.** Every saved entry has a revision. A save based on an older revision is refused and the app takes the server's copy, except for a match the viewer picked or refreshed, which replaces it.
+- **Refresh and clean-up.** *Refresh Metadata* and *Search Metadata* replace the title's entry on the server. *Clean Up & Refresh* deletes everything on the server, which needs an administrator. Other devices then look their titles up again and keep the old posters until they have new ones.
+- **Older servers.** The store is part of the [`tvos-server`](https://github.com/kuroega/alist/tree/tvos-server) fork. With any other AList server the metadata stays on the device.
+
+The code is in `Core/TMDB/SharedMetadata.swift` and `GalleryViewModel`. The routes are in [specs/contracts/alist-v3.md](specs/contracts/alist-v3.md).
+
 ## iCloud sync
 
 ```mermaid
@@ -158,7 +185,7 @@ flowchart LR
     MacSync <-- CloudWatchHistoryTransport --> CK
 ```
 
-The same sync code runs on both platforms. Entries are matched by username, file name and size, not by server address. Library folders, scans, exclusions, TMDB matches and skip settings stay on each device.
+The same sync code runs on both platforms. Entries are matched by username, file name and size, not by server address. Library folders, scans, exclusions and skip settings stay on each device. TMDB metadata is shared through the AList server instead, see [Shared metadata](#shared-metadata).
 
 ## Adding a feature to both apps
 

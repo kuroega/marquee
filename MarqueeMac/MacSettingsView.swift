@@ -37,7 +37,7 @@ private struct MacAccountSettings: View {
                 LabeledContent("iCloud Sync") {
                     Text(container.watchHistorySync == nil ? "Off in this build" : "On")
                 }
-                .help("Resume points, watched marks, recent files and player choices sync with your Apple TV through iCloud. Library scans and TMDB matches stay on each device.")
+                .help("Resume points, watched marks, recent files and player choices sync with your Apple TV through iCloud. Library scans stay on each device.")
                 HStack {
                     Spacer()
                     Button("Sign Out", role: .destructive, action: container.logout)
@@ -52,6 +52,7 @@ private struct MacAccountSettings: View {
 
 private struct MacLibrarySettings: View {
     @ObservedObject var gallery: GalleryViewModel
+    @State private var isRefreshAllPresented = false
 
     var body: some View {
         Form {
@@ -122,8 +123,13 @@ private struct MacLibrarySettings: View {
                     Button("Update Library", action: gallery.updateLibrary)
                     Button("Rescan All Folders", action: gallery.rescanAllFolders)
                     Spacer()
-                    Button("Refresh All Metadata", action: gallery.cleanUpAndRefreshMetadata)
+                    Button("Refresh All Metadata…") { isRefreshAllPresented = true }
                         .disabled(!gallery.hasMetadata)
+                        .confirmationDialog("Refresh all metadata?", isPresented: $isRefreshAllPresented) {
+                            Button("Refresh All", role: .destructive, action: gallery.cleanUpAndRefreshMetadata)
+                        } message: {
+                            Text("Every TMDB match, detail and poster is deleted, here and on the server for all your devices, then every title is looked up again. Your videos and watch history are kept.")
+                        }
                 }
                 .disabled(gallery.isScanning)
             }

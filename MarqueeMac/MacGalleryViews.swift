@@ -419,7 +419,7 @@ struct MacTitleMenu: View {
             Button("Show in Browse") { actions.reveal(file.object) }
         }
         if gallery.hasMetadata {
-            Button("Fix Match…") { gallery.fixMatch(for: title) }
+            Button("Fix Match…") { gallery.searchMetadata(for: title) }
             Button("Refresh Metadata") { gallery.refreshMetadata(for: title) }
         }
         // Excluded videos leave the shelves and are no longer looked up on TMDB.

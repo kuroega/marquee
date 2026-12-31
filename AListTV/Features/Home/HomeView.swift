@@ -151,7 +151,9 @@ struct HomeView: View {
     private func galleryDestination(_ route: GalleryRoute) -> some View {
         switch route {
         case let .title(title, focusPath):
+            // A new match is another title: start its page afresh.
             GalleryDetailView(viewModel: gallery, title: title, focusPath: focusPath, onReveal: reveal)
+                .id(title)
         case let .collection(collection):
             GalleryCollectionView(viewModel: gallery, collection: collection, onReveal: reveal)
         }

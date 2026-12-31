@@ -1,6 +1,6 @@
 import Foundation
 
-actor AListClient: AListAPI, SubtitleGateway {
+actor AListClient: AListAPI, SubtitleGateway, MetadataGateway {
     private let baseURL: URL
     private let clientID: String
     private let tokenProvider: @Sendable () -> String?
@@ -77,6 +77,32 @@ actor AListClient: AListAPI, SubtitleGateway {
         )
         guard let reply = envelope.data else { throw AListAPIError.invalidResponse }
         return SubtitleServiceReply(data: Data(reply.body.utf8), status: reply.status, retryAfter: reply.retryAfter, file: reply.file.map { SubtitleFile(name: reply.name ?? "Subtitle.srt", data: $0) })
+    }
+
+    func sharedMetadata<Payload: Decodable & Sendable>(
+        kind: String, language: String, known: [String: Int64], as type: Payload.Type
+    ) async throws -> SharedMetadataPage<Payload> {
+        try await send(
+            path: "/api/media_metadata/get",
+            method: "POST",
+            body: MetadataGetRequest(kind: kind, language: language, known: known),
+            authenticated: true
+        )
+    }
+
+    func saveSharedMetadata<Payload: Codable & Sendable>(
+        kind: String, language: String, entries: [String: SharedMetadataChange<Payload>], force: Bool
+    ) async throws -> SharedMetadataReceipt<Payload> {
+        try await send(
+            path: "/api/media_metadata/save",
+            method: "POST",
+            body: MetadataSaveRequest(kind: kind, language: language, force: force, entries: entries),
+            authenticated: true
+        )
+    }
+
+    func clearSharedMetadata() async throws {
+        _ = try await envelope(path: "/api/media_metadata/clear", method: "POST", bodyData: nil, authenticated: true) as APIEnvelope<EmptyPayload>
     }
 
     private func send<Response: Decodable, Body: Encodable>(
@@ -209,6 +235,19 @@ actor AListClient: AListAPI, SubtitleGateway {
             return message.isEmpty ? nil : .server(code: code, message: message)
         }
     }
+}
+
+private struct MetadataGetRequest: Encodable {
+    let kind: String
+    let language: String
+    let known: [String: Int64]
+}
+
+private struct MetadataSaveRequest<Payload: Encodable & Sendable>: Encodable {
+    let kind: String
+    let language: String
+    let force: Bool
+    let entries: [String: SharedMetadataChange<Payload>]
 }
 
 private struct SubtitleServicesReply: Decodable { let services: [String] }

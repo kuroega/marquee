@@ -4,7 +4,8 @@ A native Apple TV client for [AList](https://github.com/AlistGo/alist) servers, 
 
 Marquee turns the files on your AList server into a library you can browse from the couch.
 
-- **Gallery.** Shows and movies appear as poster shelves using TMDB metadata, with a *Watching* row that tracks started series until you've seen every episode.
+- **Gallery.** Shows and movies appear as poster shelves using TMDB metadata, with a *Watching* row that tracks started series until you've seen every episode. *Search Metadata* on a title's page picks another match.
+- **Shared metadata.** An AList server built from [`tvos-server`](https://github.com/kuroega/alist/tree/tvos-server) keeps the TMDB matches and details, so one device looks a title up and the others reuse it. With other servers each device keeps its own.
 - **Files.** *Recents* and a full *Browse* view of your storages.
 - **Player.** Built on VLCKit, so MKV, HEVC, multiple audio tracks and styled (libass) subtitles play natively. Each video can also be switched to mpv (MPVKit) or Apple's AVPlayer from the player's engine menu, and keeps that choice.
 - **Top Shelf.** Your *Watching* shows on the tvOS home screen.
@@ -35,7 +36,7 @@ Signing comes from `Config/Signing.xcconfig`, which picks up your git-ignored `C
 
 Watch history syncs through the user's private CloudKit database when the build turns it on. Set `MARQUEE_ICLOUD = YES` in `Config/Signing.local.xcconfig`: both apps then use the container `iCloud.<bundle ID prefix>`, and the Mac app is signed with your Apple Development certificate instead of ad hoc. Your team's App IDs need iCloud (CloudKit) with that container and Push Notifications; automatic signing sets them up on the first build.
 
-What syncs: resume points, watched marks, *Recents* and the engine picked per video. A file is matched across devices by username, file name and size rather than by server address or folder, so a device on Tailscale shares history with one on the LAN, and a video moved to another folder on the server keeps its history. Files a device never learned the size of match by path. What stays on each device: library folders, scans, exclusions, TMDB matches and the opening/ending skip set for each folder.
+What syncs: resume points, watched marks, *Recents* and the engine picked per video. A file is matched across devices by username, file name and size rather than by server address or folder, so a device on Tailscale shares history with one on the LAN, and a video moved to another folder on the server keeps its history. Files a device never learned the size of match by path. What stays on each device: library folders, scans, exclusions and the opening/ending skip set for each folder. TMDB metadata is shared through the AList server, not iCloud.
 
 ## macOS app
 

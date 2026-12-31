@@ -318,6 +318,14 @@ struct GalleryDetailView: View {
             .galleryActionStyle(prominent: false)
             .accessibilityIdentifier("gallery.detail.watched")
 
+            if viewModel.hasMetadata {
+                Button { viewModel.searchMetadata(for: title) } label: {
+                    Label("Search Metadata", systemImage: "magnifyingglass")
+                }
+                .galleryActionStyle(prominent: false)
+                .accessibilityIdentifier("gallery.detail.search-metadata")
+            }
+
             if let movie, movie.files.count > 1 {
                 Button { isVersionPickerPresented = true } label: {
                     Label("\(movie.files.count) Versions", systemImage: "square.stack.3d.up")
